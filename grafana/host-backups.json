@@ -1,0 +1,42 @@
+{
+  "title": "Host & Backups",
+  "uid": "host-backups",
+  "tags": ["host", "backup"],
+  "timezone": "browser",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "gauge",
+      "title": "Disk Usage %",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+      "targets": [{ "expr": "100 - (node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"} * 100)", "legendFormat": "disk" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Last Backup",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
+      "targets": [{ "expr": "time() - backup_last_success_timestamp", "legendFormat": "seconds ago" }],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Backup Folder Size",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
+      "targets": [{ "expr": "backup_folder_bytes", "legendFormat": "bytes" }]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "Notes",
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 6 },
+      "options": {
+        "content": "Disk metrics come from node-exporter.\nBackup status can be scraped from the status.json written by scripts/backup.sh (via textfile collector or a small exporter).\nAdjust queries to match your Prometheus job names."
+      }
+    }
+  ]
+}
