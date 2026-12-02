@@ -1,5 +1,6 @@
-# Initial sketch — to be refined and merged into the existing n8n-local-hosted stack
 # Voice services for the agent tool
+# Ports can be overridden in .env (see .env.example)
+# Leave defaults if they don't conflict with your existing stack
 
 services:
   # Core WebRTC SFU
@@ -10,18 +11,24 @@ services:
     volumes:
       - ./config/livekit.yaml:/etc/livekit.yaml:ro
     command: --config /etc/livekit.yaml
-    # ports: (example if not using host net)
-    #   - "7880:7880"
-    #   - "7881:7881"
-    #   - "50000-50100:50000-50100/udp"
+    ports:
+      - "${LIVEKIT_HTTP_PORT:-7880}:7880"
+      - "${LIVEKIT_TCP_PORT:-7881}:7881"
+      - "${LIVEKIT_UDP_START:-50000}-${LIVEKIT_UDP_END:-50100}:50000-50100/udp"
 
   # Mandatory TURN/STUN
   coturn:
     image: coturn/coturn:alpine
     restart: unless-stopped
-    # network_mode: host  # recommended
+    # network_mode: host  # recommended for reliable TURN
     volumes:
       - ./config/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "${TURN_PORT:-3478}:3478"
+      - "${TURN_PORT:-3478}:3478/udp"
+      - "${TURN_TLS_PORT:-5349}:5349"
+      - "${TURN_TLS_PORT:-5349}:5349/udp"
+      # Relay range can be customized further in turnserver.conf
 
   # Thin agent-facing layer (to be built)
   webrtc-agent-tool:
@@ -31,15 +38,18 @@ services:
       - LIVEKIT_URL=ws://livekit:7880
       - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
       - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
-      - PUBLIC_BASE_URL=https://webrtc.home.xprt.help
-    # ports:
-    #   - "3000:3000"
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://webrtc.home.xprt.help}
+      - PORT=${AGENT_TOOL_PORT:-3000}
+    ports:
+      - "${AGENT_TOOL_PORT:-3000}:3000"
     depends_on:
       - livekit
 
   # Later additions (commented):
   # redis:
   #   image: redis:7-alpine
+  #   ports:
+  #     - "${REDIS_PORT:-6379}:6379"
   #
   # livekit-sip:
   #   image: livekit/sip:latest
