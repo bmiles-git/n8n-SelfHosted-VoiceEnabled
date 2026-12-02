@@ -1,0 +1,16 @@
+port: ${LIVEKIT_HTTP_PORT:-7880}
+rtc:
+  tcp_port: ${LIVEKIT_TCP_PORT:-7881}
+  port_range_start: ${LIVEKIT_UDP_START:-50000}
+  port_range_end: ${LIVEKIT_UDP_END:-50100}
+  use_external_ip: true
+redis:
+  address: 127.0.0.1:${REDIS_PORT:-6379}
+keys:
+  ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+turn:
+  enabled: true
+  domain: ${PUBLIC_BASE_URL}
+  tls_port: ${TURN_TLS_PORT:-5349}
+  udp_port: ${TURN_PORT:-3478}
+  external_tls: true
