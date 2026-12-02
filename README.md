@@ -15,6 +15,7 @@ Designed as an **agent tool** for n8n (or similar). Single-host Docker stack for
 - Configurable ports via `.env`
 - Automated config generation + host-folder backups with rotation
 - Structured JSON logging
+- Grafana dashboards for real-time, CDR, and host/backup status
 
 ## Quick start
 
@@ -33,6 +34,7 @@ docker compose up -d
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — create a SIP trunk and wire webhooks
 - [examples/](examples/) — n8n workflow sketches
+- [grafana/](grafana/) — importable dashboards (real-time, CDR, host & backups)
 - [ARCHITECTURE.md](ARCHITECTURE.md) — additional notes
 
 ## Architecture
