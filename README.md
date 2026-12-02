@@ -1,50 +1,39 @@
 # n8n-SelfHosted-VoiceEnabled
 
-Lightweight self-hosted voice tool for AI agents. Browser-based WebRTC click-to-call links today; SIP via 3rd-party ITSPs later.
+Lightweight self-hosted voice tool for AI agents (WebRTC click-to-call + SIP).
 
-Designed as an **agent tool** (not a traditional PBX). Integrates with n8n (or similar) via REST + webhooks. Targets home users and small-to-medium businesses on a single Docker host.
+Designed as an **agent tool** for n8n (or similar). Single-host Docker stack for home users and small businesses.
 
-## Goals
+## Features (prototype)
 
-- Agent creates a short-lived click-to-call link (or embeddable URL).
-- User opens the link in any modern browser → WebRTC audio (optional video) connects.
-- Agent side can be a headless peer, browser tab, or n8n workflow that receives events and can act (collect data, route, transfer, conference).
-- Simple presence and directory published as JSON/RSS-style feeds.
-- Basic multi-party / transfer via invite APIs (start with 1–2, grow to a few concurrent paths).
-- Extremely low resource use. Fits alongside an existing n8n + Caddy stack.
-- Optional SIP later via LiveKit SIP service + Redis.
+- Create short-lived WebRTC click-to-call links
+- Inbound & outbound SIP via ITSP trunk
+- Minimal CRM: contacts, call history, notes, email interaction summaries
+- Webhooks + REST lookup so agents can make decisions from history
+- Configurable ports via `.env`
+- Automated config generation + host-folder backups with rotation
+- Structured JSON logging
 
-## Architecture (single host)
+## Quick start
 
-```
-Internet / UniFi :8443
-        ↓
-     [Caddy]  ← existing TLS (Cloudflare DNS-01)
-        ├── n8n
-        ├── webrtc.home...  → webrtc-agent-tool (thin layer)
-        ↓
-     [webrtc-agent-tool]  ← REST + webhooks + presence feed
-        ↓
-     [livekit-server]     ← rooms, media, WebRTC
-        ↓
-     [coturn]             ← TURN for NAT
+```bash
+git clone https://github.com/bmiles-git/n8n-SelfHosted-VoiceEnabled.git
+cd n8n-SelfHosted-VoiceEnabled
+cp .env.example .env
+# Edit .env (domain, SIP trunk, API keys, ports if needed)
+chmod +x install.sh
+./install.sh
+docker compose up -d
 ```
 
-Later SIP addition:
-- `redis`
-- `livekit-sip` (SIP ↔ WebRTC bridge, host networking for RTP)
+## Architecture
 
-## Stack
+- `webrtc-agent-tool` — single front door for n8n (links, outbound calls, CRM, webhooks)
+- `livekit-server` + `coturn` + `redis` + `livekit-sip`
+- Existing n8n + Caddy + Postgres + Grafana can sit alongside
 
-- **livekit-server** — core SFU + rooms + APIs
-- **coturn** — mandatory STUN/TURN
-- **webrtc-agent-tool** — thin Node/Go service that creates links, posts events to agent webhooks, publishes presence, handles invite/forward
-- Existing: n8n, Caddy, Postgres, Grafana/Prometheus (for future CDR + real-time dashboards)
+See `ARCHITECTURE.md` for details.
 
 ## Status
 
-Scaffolding started. Core WebRTC link generation + webhook events next.
-
-## License
-
-TBD — likely MIT or Apache-2.0 to match the lightweight open-source pieces we use.
+Prototype scaffolding in progress.
