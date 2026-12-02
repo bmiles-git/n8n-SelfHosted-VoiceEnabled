@@ -1,0 +1,40 @@
+{
+  "title": "Voice – Real-time",
+  "uid": "voice-realtime",
+  "tags": ["voice", "live"],
+  "timezone": "browser",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Active Rooms",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "count(livekit_room_participants)", "legendFormat": "rooms" }],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Total Participants",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "sum(livekit_room_participants)", "legendFormat": "participants" }]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Current Rooms",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 4 },
+      "targets": [{ "expr": "livekit_room_participants", "format": "table", "instant": true }]
+    },
+    {
+      "id": 4,
+      "type": "logs",
+      "title": "Recent Agent-Tool Events",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 12 },
+      "targets": [{ "expr": "{container=\"webrtc-agent-tool\"}", "legendFormat": "" }]
+    }
+  ]
+}
