@@ -10,6 +10,9 @@ const PORT = process.env.PORT || 3000;
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
 const API_KEY = process.env.AGENT_TOOL_API_KEY;
 
+// In-memory webhook registry (room -> url). Persist later if needed.
+const webhooks = new Map();
+
 function auth(req, res, next) {
   if (!API_KEY) return next();
   const key = req.headers['x-api-key'] || req.query.api_key;
@@ -17,17 +20,32 @@ function auth(req, res, next) {
   next();
 }
 
+async function postWebhook(room, event, data = {}) {
+  const url = webhooks.get(room);
+  if (!url) return;
+  try {
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, room, ...data, ts: new Date().toISOString() }),
+    });
+  } catch (e) {
+    console.log(JSON.stringify({ level: 'warn', event: 'webhook_failed', room, error: e.message }));
+  }
+}
+
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
-// Create link (short-lived or named room)
+// Create link
 app.post('/links', auth, async (req, res) => {
   const { room: requestedRoom, identity, metadata = {}, webhook } = req.body;
   const room = requestedRoom || `call-${uuid().slice(0, 8)}`;
   const id = identity || `user-${uuid().slice(0, 8)}`;
 
   await ensureRoom(room);
-  const token = await createToken(room, id, metadata);
+  if (webhook) webhooks.set(room, webhook);
 
+  const token = await createToken(room, id, metadata);
   const url = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}`;
 
   await pool.query(
@@ -35,19 +53,51 @@ app.post('/links', auth, async (req, res) => {
     [room, metadata]
   );
 
+  await postWebhook(room, 'link_created', { url, metadata });
   res.json({ room, url, token });
 });
 
-// One-click direct / personal link
+// Direct / personal link
 app.get('/me/link', auth, async (req, res) => {
   const room = process.env.PERSONAL_ROOM || 'my-queue';
   await ensureRoom(room);
-  const token = await createToken(room, 'agent', { role: 'agent' });
+  const token = await createToken(room, 'agent-' + Date.now(), { role: 'agent' });
   const url = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}`;
   res.json({ room, url });
 });
 
-// CRM lookups
+// Outbound SIP (stub — wires to livekit-sip later)
+app.post('/calls/outbound', auth, async (req, res) => {
+  const { phone, room, metadata = {}, webhook } = req.body;
+  const targetRoom = room || `sip-${uuid().slice(0, 8)}`;
+  await ensureRoom(targetRoom);
+  if (webhook) webhooks.set(targetRoom, webhook);
+
+  // TODO: call LiveKit SIP CreateSIPParticipant
+  await pool.query(
+    `INSERT INTO calls (room, direction, type, status, metadata) VALUES ($1, 'outbound', 'sip', 'dialing', $2)`,
+    [targetRoom, { phone, ...metadata }]
+  );
+
+  await postWebhook(targetRoom, 'outbound_started', { phone });
+  res.json({ room: targetRoom, status: 'dialing', phone });
+});
+
+// Presence
+app.get('/presence', auth, async (req, res) => {
+  try {
+    const rooms = await roomService.listRooms();
+    const summary = await Promise.all(rooms.map(async r => {
+      const participants = await roomService.listParticipants(r.name);
+      return { room: r.name, participants: participants.length, identities: participants.map(p => p.identity) };
+    }));
+    res.json(summary);
+  } catch (e) {
+    res.json([]);
+  }
+});
+
+// CRM
 app.get('/contacts', auth, async (req, res) => {
   const { phone, email } = req.query;
   let q = 'SELECT * FROM contacts WHERE 1=1';
@@ -75,27 +125,45 @@ app.post('/contacts/:id/interactions', auth, async (req, res) => {
   res.json(rows[0]);
 });
 
+app.post('/calls/:id/notes', auth, async (req, res) => {
+  const { rows } = await pool.query(
+    `INSERT INTO call_notes (call_id, content) VALUES ($1, $2) RETURNING *`,
+    [req.params.id, req.body.content]
+  );
+  res.json(rows[0]);
+});
+
 // Controls
 app.post('/rooms/:room/participants/:identity/remove', auth, async (req, res) => {
   await roomService.removeParticipant(req.params.room, req.params.identity);
+  await postWebhook(req.params.room, 'participant_removed', { identity: req.params.identity });
   res.json({ ok: true });
 });
 
-// Minimal join page
+// Manual event trigger (for testing or LiveKit webhook receiver later)
+app.post('/events', auth, async (req, res) => {
+  const { room, event, data } = req.body;
+  await postWebhook(room, event, data);
+  res.json({ ok: true });
+});
+
+// Join page
 app.get('/join', (req, res) => {
-  const lkUrl = process.env.LIVEKIT_URL || 'ws://localhost:7880';
+  const lkUrl = (process.env.LIVEKIT_URL || 'ws://localhost:7880').replace('http', 'ws');
   res.send(`<!DOCTYPE html>
-<html><body>
-<h3>Joining call...</h3>
+<html><head><title>Join Call</title></head><body>
+<h3>Joining...</h3>
 <script type="module">
-import { Room } from 'https://cdn.jsdelivr.net/npm/livekit-client/+esm';
+import { Room, RoomEvent } from 'https://cdn.jsdelivr.net/npm/livekit-client/+esm';
 const params = new URLSearchParams(location.search);
 const room = new Room();
+room.on(RoomEvent.Connected, () => {
+  document.body.innerHTML = '<p>Connected to <b>' + params.get('room') + '</b></p><p>You can close this tab when done.</p>';
+});
 try {
   await room.connect('${lkUrl}', params.get('token'));
-  document.body.innerHTML = '<p>Connected to room: ' + params.get('room') + '</p>';
 } catch (e) {
-  document.body.innerHTML = '<p>Failed: ' + e.message + '</p>';
+  document.body.innerHTML = '<p>Error: ' + e.message + '</p>';
 }
 </script>
 </body></html>`);
