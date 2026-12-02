@@ -45,18 +45,32 @@ Host networking is used for LiveKit, Coturn, and livekit-sip so media ports work
 
 ## Key flows
 
-1. **Create click-to-call link**  
-   n8n → `POST /links` → agent-tool creates LiveKit room + token → returns URL  
+1. **Create click-to-call link** (short-lived or named)  
+   n8n → `POST /links` (optional `room` name + metadata) → agent-tool creates/joins LiveKit room + token → returns URL  
    User opens URL → browser joins room → webhook to n8n
 
-2. **Outbound SIP call**  
+2. **Direct / persistent room link** (agent queue style)  
+   `GET /me/link` or `POST /links` with a fixed room name → always returns a link to your waiting room  
+   You stay joined; callers appear immediately. Optional lightweight join event.
+
+3. **Outbound SIP call**  
    n8n → `POST /calls/outbound` → agent-tool asks SIP service to dial → participant joins room → same webhooks
 
-3. **CRM lookup**  
+4. **CRM lookup**  
    n8n → `GET /contacts?phone=…` or `/contacts/{id}/timeline` → agent-tool returns history so the workflow can decide what to do
 
-4. **Email touch**  
+5. **Email touch**  
    n8n receives email → `POST /contacts/{id}/interactions` with subject + snippet + link
+
+6. **In-call controls**  
+   `POST /rooms/{room}/participants/{id}/mute` or `/remove`
+
+## Additional capabilities
+
+- **Named / persistent rooms** — auto-created on first use; support both ephemeral and long-lived.
+- **Waiting state** — optional short hold audio (static file) when caller joins before an agent.
+- **Join metadata** — `caller_name`, `purpose`, `contact_id`, etc. stored on the call record and sent in webhooks.
+- **Presence** — simple feed of who is in which room.
 
 ## Config automation
 
