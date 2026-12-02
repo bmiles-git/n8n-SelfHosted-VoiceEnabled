@@ -1,0 +1,49 @@
+# Initial sketch — to be refined and merged into the existing n8n-local-hosted stack
+# Voice services for the agent tool
+
+services:
+  # Core WebRTC SFU
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    # network_mode: host  # preferred for media; or publish ports carefully
+    volumes:
+      - ./config/livekit.yaml:/etc/livekit.yaml:ro
+    command: --config /etc/livekit.yaml
+    # ports: (example if not using host net)
+    #   - "7880:7880"
+    #   - "7881:7881"
+    #   - "50000-50100:50000-50100/udp"
+
+  # Mandatory TURN/STUN
+  coturn:
+    image: coturn/coturn:alpine
+    restart: unless-stopped
+    # network_mode: host  # recommended
+    volumes:
+      - ./config/turnserver.conf:/etc/coturn/turnserver.conf:ro
+
+  # Thin agent-facing layer (to be built)
+  webrtc-agent-tool:
+    build: ./webrtc-agent-tool
+    restart: unless-stopped
+    environment:
+      - LIVEKIT_URL=ws://livekit:7880
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET}
+      - PUBLIC_BASE_URL=https://webrtc.home.xprt.help
+    # ports:
+    #   - "3000:3000"
+    depends_on:
+      - livekit
+
+  # Later additions (commented):
+  # redis:
+  #   image: redis:7-alpine
+  #
+  # livekit-sip:
+  #   image: livekit/sip:latest
+  #   network_mode: host
+  #   environment:
+  #     SIP_CONFIG_BODY: |
+  #       ...
