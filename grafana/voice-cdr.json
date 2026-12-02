@@ -1,0 +1,39 @@
+{
+  "title": "Voice – CDR / History",
+  "uid": "voice-cdr",
+  "tags": ["voice", "cdr"],
+  "timezone": "browser",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "1m",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Calls Today",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "rawSql": "SELECT count(*) FROM calls WHERE started_at > now() - interval '1 day'", "format": "table" }]
+    },
+    {
+      "id": 2,
+      "type": "piechart",
+      "title": "By Type",
+      "gridPos": { "h": 8, "w": 8, "x": 6, "y": 0 },
+      "targets": [{ "rawSql": "SELECT type, count(*) FROM calls GROUP BY type", "format": "table" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Call Volume",
+      "gridPos": { "h": 8, "w": 16, "x": 0, "y": 8 },
+      "targets": [{ "rawSql": "SELECT date_trunc('hour', started_at) as time, count(*) FROM calls GROUP BY 1 ORDER BY 1", "format": "time_series" }]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Recent Calls",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 16 },
+      "targets": [{ "rawSql": "SELECT started_at, room, direction, type, status, duration_seconds FROM calls ORDER BY started_at DESC LIMIT 50", "format": "table" }]
+    }
+  ]
+}
