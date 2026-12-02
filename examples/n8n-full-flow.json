@@ -1,0 +1,44 @@
+{
+  "name": "Voice – Create Link + Handle Events",
+  "nodes": [
+    {
+      "name": "Webhook (events from agent-tool)",
+      "type": "n8n-nodes-base.webhook",
+      "parameters": { "path": "voice-events", "httpMethod": "POST" },
+      "position": [250, 300]
+    },
+    {
+      "name": "Lookup Contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "GET",
+        "url": "=http://webrtc-agent-tool:3000/contacts",
+        "qs": { "phone": "={{$json.metadata.phone || ''}}" },
+        "headerParameters": {
+          "parameters": [{ "name": "x-api-key", "value": "={{$env.AGENT_TOOL_API_KEY}}" }]
+        }
+      },
+      "position": [450, 300]
+    },
+    {
+      "name": "Create Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "POST",
+        "url": "http://webrtc-agent-tool:3000/links",
+        "headerParameters": {
+          "parameters": [{ "name": "x-api-key", "value": "={{$env.AGENT_TOOL_API_KEY}}" }]
+        },
+        "bodyParameters": {
+          "parameters": [
+            { "name": "room", "value": "support" },
+            { "name": "webhook", "value": "https://your-n8n.example.com/webhook/voice-events" },
+            { "name": "metadata", "value": "{\"purpose\":\"inbound\"}" }
+          ]
+        }
+      },
+      "position": [250, 100]
+    }
+  ],
+  "connections": {}
+}
