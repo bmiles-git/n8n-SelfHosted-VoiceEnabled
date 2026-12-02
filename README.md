@@ -32,7 +32,9 @@ docker compose up -d
 - `livekit-server` + `coturn` + `redis` + `livekit-sip`
 - Existing n8n + Caddy + Postgres + Grafana can sit alongside
 
-See `ARCHITECTURE.md` for details.
+**See [DESIGN.md](DESIGN.md)** for how the services talk to each other, the full port list, and the main data flows.
+
+See `ARCHITECTURE.md` for additional notes.
 
 ## Status
 
