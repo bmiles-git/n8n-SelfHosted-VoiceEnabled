@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {
+      "name": "Create Click-to-Call Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "method": "POST",
+        "url": "http://webrtc-agent-tool:3000/links",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-api-key", "value": "={{$env.AGENT_TOOL_API_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "room", "value": "support" },
+            { "name": "webhook", "value": "https://your-n8n/webhook/voice-events" },
+            { "name": "metadata", "value": "{\"purpose\":\"support\"}" }
+          ]
+        }
+      }
+    }
+  ]
+}
