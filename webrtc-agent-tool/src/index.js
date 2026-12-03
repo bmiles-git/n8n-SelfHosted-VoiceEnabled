@@ -14,6 +14,7 @@ app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 const upload = multer({ dest: path.join(__dirname, '..', 'uploads') });
 const HOLD_FILE = path.join(__dirname, '..', 'hold', 'hold.mp3');
+const HOLD_ROOM = process.env.HOLD_ROOM || 'hold';
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
@@ -26,6 +27,8 @@ const N8N_URL = process.env.N8N_HOST ? `https://${process.env.N8N_HOST}:${CADDY_
 const GRAFANA_URL = process.env.GRAFANA_HOST ? `https://${process.env.GRAFANA_HOST}:${CADDY_PORT}` : '';
 
 const webhooks = new Map();
+const chatHistory = new Map(); // room -> [{from, message, url, ts}]
+const inboundEvents = [];     // recent participant_joined for UI
 const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const webhookReceiver = new WebhookReceiver(LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const roomClient = new RoomServiceClient(LIVEKIT_HOST.replace(/^ws/, 'http'), LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
@@ -45,8 +48,15 @@ async function postWebhook(room, event, data = {}) {
   } catch (e) {}
 }
 
+function pushChat(room, entry) {
+  if (!chatHistory.has(room)) chatHistory.set(room, []);
+  const list = chatHistory.get(room);
+  list.push(entry);
+  if (list.length > 100) list.shift();
+}
+
 function linkify(text) {
-  return text.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  return (text || '').replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank">$1</a>');
 }
 
 app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
@@ -62,14 +72,8 @@ app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
 app.post('/chat', auth, async (req, res) => {
   const { room, message, from, type, url, filename } = req.body;
   if (!room || (!message && !url)) return res.status(400).json({ error: 'room and message or url required' });
-  const payload = {
-    type: type || 'chat',
-    from: from || 'dashboard',
-    message: message || '',
-    url: url || null,
-    filename: filename || null,
-    ts: new Date().toISOString()
-  };
+  const payload = { type: type || 'chat', from: from || 'dashboard', message: message || '', url: url || null, filename: filename || null, ts: new Date().toISOString() };
+  pushChat(room, payload);
   try {
     await roomClient.sendData(room, Buffer.from(JSON.stringify(payload)), 'reliable');
     await postWebhook(room, 'chat', payload);
@@ -77,23 +81,25 @@ app.post('/chat', auth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+app.get('/chat/:room', auth, (req, res) => {
+  res.json(chatHistory.get(req.params.room) || []);
+});
+
 app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
   const { room, from } = req.body;
   if (!req.file || !room) return res.status(400).json({ error: 'file and room required' });
   const url = `${PUBLIC_BASE_URL}/uploads/${req.file.filename}`;
-  const payload = {
-    type: 'file',
-    from: from || 'dashboard',
-    message: req.file.originalname,
-    url,
-    filename: req.file.originalname,
-    ts: new Date().toISOString()
-  };
+  const payload = { type: 'file', from: from || 'dashboard', message: req.file.originalname, url, filename: req.file.originalname, ts: new Date().toISOString() };
+  pushChat(room, payload);
   try {
     await roomClient.sendData(room, Buffer.from(JSON.stringify(payload)), 'reliable');
     await postWebhook(room, 'chat', payload);
     res.json({ ok: true, url, filename: req.file.originalname });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/inbound', auth, (req, res) => {
+  res.json(inboundEvents.slice(-5));
 });
 
 app.get('/', (req, res) => {
@@ -105,7 +111,7 @@ app.get('/', (req, res) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice — Agent Softphone</title>
 <style>
-  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; }
+  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; --red:#dc2626; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; }
   .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
@@ -115,7 +121,10 @@ app.get('/', (req, res) => {
   .room-list { flex:1; overflow:auto; }
   .room { padding:.65rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; }
   .room:hover, .room.active { background:#1e293b; }
-  .room .dot { width:8px; height:8px; border-radius:50%; background:#3b82f6; }
+  .room .dot { width:8px; height:8px; border-radius:50%; }
+  .dot.idle { background:#64748b; }
+  .dot.busy { background:#ef4444; }
+  .dot.hold { background:#f59e0b; }
   .room .info { flex:1; }
   .room .name { font-size:.85rem; }
   .room .meta { font-size:.7rem; color:#94a3b8; }
@@ -134,8 +143,9 @@ app.get('/', (req, res) => {
   .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; align-items:center; }
   .composer input[type=text] { flex:1; padding:.6rem; border:1px solid var(--border); border-radius:8px; }
   .composer button { background:var(--accent); color:white; border:none; border-radius:8px; padding:.6rem 1rem; cursor:pointer; }
-  .right { width:320px; padding:1rem; }
+  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
+  .inbound { border-left:4px solid var(--accent); }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
@@ -164,13 +174,17 @@ app.get('/', (req, res) => {
         <div class="messages" id="chatArea"></div>
         <div class="composer">
           <input type="file" id="fileInput" style="display:none" onchange="uploadFile()">
-          <button onclick="document.getElementById('fileInput').click()" title="Attach file">📎</button>
+          <button onclick="document.getElementById('fileInput').click()" title="Attach">📎</button>
           <input id="chatMsg" type="text" placeholder="Message or paste a URL…" onkeydown="if(event.key==='Enter')sendChat()">
           <button onclick="sendChat()">Send</button>
         </div>
       </div>
     </div>
     <div class="right">
+      <div class="card inbound" id="inboundCard" style="display:none">
+        <h3 style="margin-bottom:.4rem">Incoming</h3>
+        <div id="inboundBody"></div>
+      </div>
       <div class="card">
         <h3 style="margin-bottom:.6rem">Dial Pad</h3>
         <input id="dialNumber" placeholder="Number" style="width:100%;padding:.55rem;border:1px solid var(--border);border-radius:8px;margin-bottom:.4rem">
@@ -193,7 +207,12 @@ function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(
 function getHeaders() { return apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
 function status(msg) { document.getElementById('status').textContent = msg; }
 function dial(d) { document.getElementById('dialNumber').value += d; }
-function linkify(text) { return text.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank">$1</a>'); }
+function linkify(text) { return (text||'').replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank">$1</a>'); }
+function renderMsg(m) {
+  const cls = m.from === 'You' ? 'msg me' : 'msg';
+  const content = m.url ? '<a href="'+m.url+'" target="_blank">'+(m.filename||m.url)+'</a>' : linkify(m.message);
+  return '<div class="'+cls+'"><div class="text">'+content+'</div></div>';
+}
 async function placeCall() {
   const phone = document.getElementById('dialNumber').value.trim();
   if (!phone) return status('Enter a number');
@@ -209,17 +228,24 @@ async function refreshRooms() {
   try {
     const r = await fetch('/presence', { headers: getHeaders() });
     const rooms = await r.json();
-    document.getElementById('roomList').innerHTML = (rooms || []).map(rm =>
-      '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
-      '<div class="dot"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>'
-    ).join('') || '<div style="padding:1rem;color:#94a3b8;font-size:.85rem">No active rooms</div>';
+    document.getElementById('roomList').innerHTML = (rooms || []).map(rm => {
+      let cls = 'idle';
+      if (rm.room === '${HOLD_ROOM}') cls = 'hold';
+      else if (rm.participants > 0) cls = 'busy';
+      return '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
+        '<div class="dot ' + cls + '"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>';
+    }).join('') || '<div style="padding:1rem;color:#94a3b8;font-size:.85rem">No active rooms</div>';
   } catch { status('Could not load rooms'); }
 }
-function selectRoom(room) {
+async function selectRoom(room) {
   currentRoom = room;
   document.getElementById('currentRoom').textContent = room;
-  document.getElementById('chatArea').innerHTML = '';
-  status('Selected ' + room);
+  status('Loading ' + room);
+  try {
+    const r = await fetch('/chat/' + encodeURIComponent(room), { headers: getHeaders() });
+    const msgs = await r.json();
+    document.getElementById('chatArea').innerHTML = msgs.map(renderMsg).join('') || '<div style="color:#94a3b8;text-align:center;margin-top:2rem">No messages yet</div>';
+  } catch { document.getElementById('chatArea').innerHTML = ''; }
   refreshRooms();
 }
 async function sendChat() {
@@ -230,7 +256,7 @@ async function sendChat() {
     const r = await fetch('/chat', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ room: currentRoom, message, from: 'You' }) });
     const data = await r.json();
     if (data.ok) {
-      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text">' + linkify(message) + '</div></div>';
+      document.getElementById('chatArea').innerHTML += renderMsg({ from: 'You', message });
       document.getElementById('chatMsg').value = '';
       status('Sent');
     } else status(data.error || 'Send failed');
@@ -249,14 +275,28 @@ async function uploadFile() {
     const r = await fetch('/chat/upload', { method: 'POST', headers: apiKey ? { 'x-api-key': apiKey } : {}, body: fd });
     const data = await r.json();
     if (data.ok) {
-      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text"><a href="' + data.url + '" target="_blank">' + data.filename + '</a></div></div>';
+      document.getElementById('chatArea').innerHTML += renderMsg({ from: 'You', url: data.url, filename: data.filename });
       status('File shared');
     } else status(data.error || 'Upload failed');
   } catch { status('Upload failed'); }
   document.getElementById('fileInput').value = '';
 }
+async function checkInbound() {
+  try {
+    const r = await fetch('/inbound', { headers: getHeaders() });
+    const events = await r.json();
+    const latest = events[events.length - 1];
+    if (latest && Date.now() - new Date(latest.ts).getTime() < 30000) {
+      document.getElementById('inboundCard').style.display = 'block';
+      document.getElementById('inboundBody').innerHTML = '<div><b>' + (latest.participant || 'Caller') + '</b></div><div style="font-size:.8rem;color:#64748b">' + latest.room + '</div>';
+    } else {
+      document.getElementById('inboundCard').style.display = 'none';
+    }
+  } catch {}
+}
 refreshRooms();
 setInterval(refreshRooms, 10000);
+setInterval(checkInbound, 4000);
 </script>
 </body></html>`);
 });
@@ -265,7 +305,13 @@ app.post('/livekit/webhook', async (req, res) => {
   try {
     const event = await webhookReceiver.receive(req.body, req.get('Authorization'));
     const room = event.room?.name;
-    if (room) await postWebhook(room, event.event, { participant: event.participant?.identity });
+    if (room) {
+      await postWebhook(room, event.event, { participant: event.participant?.identity });
+      if (event.event === 'participant_joined') {
+        inboundEvents.push({ room, participant: event.participant?.identity, ts: new Date().toISOString() });
+        if (inboundEvents.length > 20) inboundEvents.shift();
+      }
+    }
     res.sendStatus(200);
   } catch { res.sendStatus(400); }
 });
@@ -305,8 +351,10 @@ app.get('/presence', auth, async (req, res) => {
       room: r.name,
       participants: (await roomService.listParticipants(r.name)).length
     })));
+    // Always include hold room
+    if (!summary.find(s => s.room === HOLD_ROOM)) summary.push({ room: HOLD_ROOM, participants: 0 });
     res.json(summary);
-  } catch { res.json([]); }
+  } catch { res.json([{ room: HOLD_ROOM, participants: 0 }]); }
 });
 
 app.get('/contacts', auth, async (req, res) => {
@@ -343,6 +391,7 @@ try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { status.
 });
 
 init().then(() => {
+  ensureRoom(HOLD_ROOM).catch(() => {});
   app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT })));
 }).catch(err => {
   console.error(JSON.stringify({ level: 'error', event: 'startup_failed', error: err.message }));
