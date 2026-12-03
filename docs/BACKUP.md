@@ -1,19 +1,30 @@
 # Backup & Restore
 
-The stack is self-contained. These scripts cover all persistent state.
+The stack is self-contained. These scripts cover all persistent state needed to move or recover the system.
 
-## What is backed up
+## What is in a backup directory
 
-| Item | Method |
-|------|--------|
-| Postgres (n8n workflows + CRM) | `pg_dump` |
-| n8n data volume | tar of `n8n_data` |
-| Grafana volume | tar of `grafana_data` |
-| Caddy certificates/data | tar of `caddy_data` |
-| Prometheus data | tar of `prometheus_data` |
-| Configs | `.env`, `Caddyfile`, `config/`, `searxng/`, `grafana/` dashboards |
+```
+backups/2026-12-02-1430/
+├── manifest.txt
+├── postgres.sql              # n8n workflows + CRM
+├── n8n_data.tar.gz
+├── grafana_data.tar.gz
+├── caddy_data.tar.gz
+├── caddy_config.tar.gz
+├── prometheus_data.tar.gz
+├── host-files/
+│   ├── .env
+│   ├── Caddyfile
+│   ├── docker-compose.yml
+│   └── prometheus.yml
+├── config/                   # livekit.yaml, turnserver.conf, sip.yaml
+├── searxng/
+├── grafana/                  # dashboard JSONs
+└── webrtc-agent-tool-src/    # current agent-tool source (optional)
+```
 
-LiveKit, Coturn, Redis, and the agent-tool are stateless (or hold only ephemeral room state).
+LiveKit, Coturn, Redis, and the running agent-tool container are stateless.
 
 ## Backup
 
@@ -22,36 +33,23 @@ chmod +x scripts/backup.sh
 ./scripts/backup.sh
 ```
 
-Creates `backups/YYYY-MM-DD-HHMM/` with everything above and updates `backups/status.json`.
-
-Retention is controlled by `BACKUP_RETENTION_DAYS` in `.env` (default 14).
-
 ## Restore
 
-### During initial install
+### During install
 ```bash
-./install.sh /path/to/backups/2026-12-02-1430
+./install.sh backups/2026-12-02-1430
 ```
-The installer detects the argument, confirms, and runs the restore.
 
-### Anytime later
+### Later
 ```bash
-chmod +x scripts/restore.sh
 ./scripts/restore.sh backups/2026-12-02-1430
+docker compose up -d
 ```
-
-- Stops the stack
-- Restores Postgres + volumes + configs
-- You then run `docker compose up -d`
 
 ## Automation
-
-Add to cron or an n8n workflow:
 
 ```bash
 0 2 * * * cd /path/to/n8n-SelfHosted-VoiceEnabled && ./scripts/backup.sh
 ```
 
-## Grafana
-
-The host-backups dashboard can read `backups/status.json` (via node-exporter textfile or a simple check) to show last successful backup.
+Retention: `BACKUP_RETENTION_DAYS` in `.env` (default 14).
