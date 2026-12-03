@@ -55,6 +55,7 @@ app.get('/', (req, res) => {
     .card { background: white; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
     button, input { padding: .5rem 1rem; margin: .25rem; }
     #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
+    .key-row { display: flex; gap: .5rem; align-items: center; }
   </style>
 </head>
 <body>
@@ -69,6 +70,17 @@ app.get('/', (req, res) => {
     </nav>
   </header>
   <main>
+    <div class="card">
+      <h3>API Key</h3>
+      <div class="key-row">
+        <input id="apiKeyInput" type="password" placeholder="Paste AGENT_TOOL_API_KEY" style="flex:1">
+        <button onclick="saveKey()">Save</button>
+        <button onclick="clearKey()">Clear</button>
+      </div>
+      <p style="font-size:.85rem;color:#64748b;margin:.5rem 0 0">Stored only in this browser. Used for all requests below.<br>
+      In n8n: create a <b>Header Auth</b> credential with Name = <code>x-api-key</code> and Value = your key.</p>
+    </div>
+
     <div class="card" id="links">
       <h3>Create Click-to-Call Link</h3>
       <input id="room" placeholder="Room name (optional)">
@@ -99,8 +111,28 @@ app.get('/', (req, res) => {
     </div>
   </main>
 <script>
-const apiKey = new URLSearchParams(location.search).get('api_key') || '';
-const headers = apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+let apiKey = localStorage.getItem('voiceApiKey') || new URLSearchParams(location.search).get('api_key') || '';
+document.getElementById('apiKeyInput').value = apiKey;
+
+function getHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  if (apiKey) h['x-api-key'] = apiKey;
+  return h;
+}
+
+function saveKey() {
+  apiKey = document.getElementById('apiKeyInput').value.trim();
+  if (apiKey) localStorage.setItem('voiceApiKey', apiKey);
+  else localStorage.removeItem('voiceApiKey');
+  log('API key ' + (apiKey ? 'saved' : 'cleared'));
+}
+
+function clearKey() {
+  apiKey = '';
+  document.getElementById('apiKeyInput').value = '';
+  localStorage.removeItem('voiceApiKey');
+  log('API key cleared');
+}
 
 function log(obj) {
   document.getElementById('output').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
@@ -111,26 +143,26 @@ async function createLink() {
     room: document.getElementById('room').value || undefined,
     webhook: document.getElementById('webhook').value || undefined
   };
-  const r = await fetch('/links', { method: 'POST', headers, body: JSON.stringify(body) });
+  const r = await fetch('/links', { method: 'POST', headers: getHeaders(), body: JSON.stringify(body) });
   log(await r.json());
 }
 
 async function getMyLink() {
-  const r = await fetch('/me/link', { headers });
+  const r = await fetch('/me/link', { headers: getHeaders() });
   log(await r.json());
 }
 
 async function getPresence() {
-  const r = await fetch('/presence', { headers });
+  const r = await fetch('/presence', { headers: getHeaders() });
   log(await r.json());
 }
 
 async function searchContacts() {
   const phone = document.getElementById('searchPhone').value;
-  const r = await fetch('/contacts?phone=' + encodeURIComponent(phone), { headers });
+  const r = await fetch('/contacts?phone=' + encodeURIComponent(phone), { headers: getHeaders() });
   const data = await r.json();
   log(data);
-  document.getElementById('contactList').innerHTML = data.map(c =>
+  document.getElementById('contactList').innerHTML = (Array.isArray(data) ? data : []).map(c =>
     '<div><b>' + (c.name || 'Unknown') + '</b> — ' + (c.phones || []).join(', ') + '</div>'
   ).join('') || 'No contacts';
 }
