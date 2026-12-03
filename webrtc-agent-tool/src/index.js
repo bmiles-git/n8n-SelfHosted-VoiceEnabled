@@ -7,6 +7,7 @@ const { v4: uuid } = require('uuid');
 const { WebhookReceiver, SipClient, RoomServiceClient } = require('livekit-server-sdk');
 const { pool, init } = require('./db');
 const { createToken, ensureRoom, roomService } = require('./livekit');
+const { callTypeFromRoom, allowedActions } = require('./call-types');
 
 const app = express();
 app.use(express.json());
@@ -147,14 +148,37 @@ app.get('/calls/recent', auth, async (req, res) => {
   res.json(rows);
 });
 
+app.get('/room/:name/type', auth, (req, res) => {
+  const type = callTypeFromRoom(req.params.name);
+  res.json({ room: req.params.name, type, actions: allowedActions(type) });
+});
+
 app.post('/transfer', auth, async (req, res) => {
   const { fromRoom, toChannel, participant } = req.body;
   if (!fromRoom || !toChannel) return res.status(400).json({ error: 'fromRoom and toChannel required' });
+
+  const type = callTypeFromRoom(fromRoom);
+  const actions = allowedActions(type);
+  const targetIsHold = toChannel.endsWith('-hold');
+
+  if (type === 'sip' && (targetIsHold || !actions.handoffWebRTC)) {
+    return res.status(400).json({
+      error: 'SIP calls cannot be held or handed to a WebRTC agent. Use SIP transfer or mute in the same room.',
+      type,
+      actions
+    });
+  }
+
+  if (!actions.handoffWebRTC && !targetIsHold) {
+    return res.status(400).json({ error: 'Handoff not allowed for this call type', type, actions });
+  }
+
   await ensureRoom(toChannel);
-  const token = await createToken(toChannel, 'agent-' + req.userId, { source: 'handoff', from: fromRoom });
+  const token = await createToken(toChannel, 'agent-' + req.userId, { source: 'handoff', from: fromRoom, callType: type });
   const joinUrl = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(toChannel)}&token=${token}`;
   const payload = {
     type: 'handoff',
+    callType: type,
     from: fromRoom,
     to: toChannel,
     participant: participant || null,
@@ -166,7 +190,7 @@ app.post('/transfer', auth, async (req, res) => {
     await roomClient.sendData(toChannel, Buffer.from(JSON.stringify(payload)), 'reliable');
     await postWebhook(toChannel, 'handoff', payload);
     await postWebhook(fromRoom, 'handoff', payload);
-    res.json({ ok: true, payload, joinUrl });
+    res.json({ ok: true, payload, joinUrl, type });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -190,7 +214,7 @@ app.get('/', (req, res) => {
   .room, .recent-item { padding:.55rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; font-size:.85rem; }
   .room:hover, .room.active, .recent-item:hover { background:#1e293b; }
   .room .dot { width:8px; height:8px; border-radius:50%; }
-  .dot.idle { background:#64748b; } .dot.busy { background:#ef4444; } .dot.hold { background:#f59e0b; } .dot.n8n { background:#3b82f6; }
+  .dot.idle { background:#64748b; } .dot.busy { background:#ef4444; } .dot.hold { background:#f59e0b; } .dot.n8n { background:#3b82f6; } .dot.sip { background:#a855f7; }
   .room .info { flex:1; }
   .room .name { font-size:.85rem; }
   .room .meta { font-size:.7rem; color:#94a3b8; }
@@ -216,9 +240,11 @@ app.get('/', (req, res) => {
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
   .channel-btn, .call-item { width:100%; text-align:left; margin-bottom:.3rem; padding:.4rem .6rem; border:1px solid var(--border); background:#f8fafc; border-radius:6px; cursor:pointer; font-size:.85rem; }
+  .channel-btn:disabled { opacity:.5; cursor:not-allowed; }
   .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
   #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
+  #callTypeBadge { font-size:.75rem; color:#64748b; }
   select { width:100%; padding:.4rem; margin-bottom:.4rem; }
 </style>
 </head>
@@ -233,7 +259,7 @@ app.get('/', (req, res) => {
 </div>
 <div class="main">
   <div class="topbar">
-    <div><strong id="currentRoom">Select a room</strong><div style="font-size:.75rem;color:#64748b">${links}</div></div>
+    <div><strong id="currentRoom">Select a room</strong><div id="callTypeBadge"></div><div style="font-size:.75rem;color:#64748b">${links}</div></div>
     <button onclick="refreshRooms()" style="background:#e2e8f0;border:none;padding:.4rem .8rem;border-radius:6px;cursor:pointer">Refresh</button>
   </div>
   <div id="status"></div>
@@ -282,6 +308,8 @@ app.get('/', (req, res) => {
 <script>
 let apiKey = localStorage.getItem('voiceApiKey') || '';
 let currentRoom = '';
+let currentType = '';
+let currentActions = {};
 let allChannels = [];
 document.getElementById('apiKeyInput').value = apiKey;
 function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); localStorage.setItem('voiceApiKey', apiKey); status('Key saved'); loadChannels(); refreshRooms(); }
@@ -308,6 +336,8 @@ async function placeCall() {
 }
 async function handoffTo(channel) {
   if (!currentRoom) return status('Select a room first');
+  if (currentType === 'sip') return status('SIP calls cannot be handed to a WebRTC channel');
+  if (!currentActions.handoffWebRTC) return status('Handoff not available for this call type');
   status('Handing off to ' + channel);
   try {
     const r = await fetch('/transfer', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ fromRoom: currentRoom, toChannel: channel }) });
@@ -324,10 +354,14 @@ async function loadChannels() {
     allChannels = await r.json();
     const sel = document.getElementById('channelSelect');
     sel.innerHTML = allChannels.map(c => '<option value="'+c.name+'">' + c.name + (c.pinned ? ' ★' : '') + '</option>').join('');
-    document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
-      '<button class="channel-btn" onclick="handoffTo(\''+c.name+'\')">Hand to '+c.name+'</button>'
-    ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
+    renderPinned();
   } catch {}
+}
+function renderPinned() {
+  const disabled = currentType === 'sip' || !currentActions.handoffWebRTC;
+  document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
+    '<button class="channel-btn" ' + (disabled ? 'disabled' : '') + ' onclick="handoffTo(\''+c.name+'\')">Hand to '+c.name+'</button>'
+  ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
 }
 async function loadRecentRooms() {
   try {
@@ -344,7 +378,7 @@ async function loadRecentCalls() {
     const calls = await r.json();
     document.getElementById('recentCalls').innerHTML = calls.map(c =>
       '<div class="call-item" onclick="selectRoom(\''+(c.room||'')+'\')">' +
-      (c.direction||'') + ' · ' + (c.room||'') + '<br><small>' + new Date(c.started_at).toLocaleString() + '</small></div>'
+      (c.type||c.direction||'') + ' · ' + (c.room||'') + '<br><small>' + new Date(c.started_at).toLocaleString() + '</small></div>'
     ).join('') || '<div style="font-size:.8rem;color:#64748b">No recent calls</div>';
   } catch {}
 }
@@ -361,6 +395,7 @@ async function refreshRooms() {
     document.getElementById('roomList').innerHTML = (rooms || []).map(rm => {
       let cls = 'idle';
       if (rm.room.endsWith('-hold')) cls = 'hold';
+      else if (rm.room.includes('-sip-')) cls = 'sip';
       else if (allChannels.find(c => c.name === rm.room && c.pinned)) cls = 'n8n';
       else if (rm.participants > 0) cls = 'busy';
       return '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
@@ -373,6 +408,14 @@ async function selectRoom(room) {
   currentRoom = room;
   document.getElementById('currentRoom').textContent = room;
   status('Loading ' + room);
+  try {
+    const tr = await fetch('/room/' + encodeURIComponent(room) + '/type', { headers: getHeaders() });
+    const info = await tr.json();
+    currentType = info.type;
+    currentActions = info.actions || {};
+    document.getElementById('callTypeBadge').textContent = 'Type: ' + currentType + (currentType === 'sip' ? ' (no WebRTC hold)' : '');
+    renderPinned();
+  } catch { currentType = ''; }
   try {
     const r = await fetch('/chat/' + encodeURIComponent(room), { headers: getHeaders() });
     const msgs = await r.json();
