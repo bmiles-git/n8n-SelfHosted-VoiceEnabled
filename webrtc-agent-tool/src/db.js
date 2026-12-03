@@ -51,6 +51,13 @@ async function init() {
       direction TEXT,
       metadata JSONB DEFAULT '{}'
     );
+
+    CREATE TABLE IF NOT EXISTS channels (
+      name TEXT PRIMARY KEY,
+      type TEXT DEFAULT 'room',
+      pinned BOOLEAN DEFAULT false,
+      last_seen TIMESTAMPTZ DEFAULT now()
+    );
   `);
   console.log(JSON.stringify({ level: 'info', event: 'db_initialized' }));
 }
