@@ -16,6 +16,10 @@ const API_KEY = process.env.AGENT_TOOL_API_KEY;
 const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY;
 const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET;
 const LIVEKIT_HOST = process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880';
+const CADDY_PORT = process.env.CADDY_PORT || '8443';
+const N8N_URL = process.env.N8N_HOST ? `https://${process.env.N8N_HOST}:${CADDY_PORT}` : '';
+const GRAFANA_URL = process.env.GRAFANA_HOST ? `https://${process.env.GRAFANA_HOST}:${CADDY_PORT}` : '';
+const SEARCH_URL = process.env.SEARCH_HOST ? `https://${process.env.SEARCH_HOST}:${CADDY_PORT}` : '';
 
 const webhooks = new Map();
 const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
@@ -69,11 +73,19 @@ app.get('/status', async (req, res) => {
     database: db,
     livekit_configured: !!(LIVEKIT_API_KEY && LIVEKIT_API_SECRET),
     public_base_url: PUBLIC_BASE_URL,
+    n8n_url: N8N_URL,
+    grafana_url: GRAFANA_URL,
   });
 });
 
 // ---------- Simple Agent Dashboard UI ----------
 app.get('/', (req, res) => {
+  const otherLinks = [
+    N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`,
+    GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`,
+    SEARCH_URL && `<a href="${SEARCH_URL}" target="_blank">SearXNG</a>`,
+  ].filter(Boolean).join(' | ');
+
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -88,6 +100,7 @@ app.get('/', (req, res) => {
     button, input { padding: .5rem 1rem; margin: .25rem; }
     #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
     .key-row { display: flex; gap: .5rem; align-items: center; }
+    .other-links a { color: #93c5fd; margin-right: 1rem; }
   </style>
 </head>
 <body>
@@ -100,6 +113,7 @@ app.get('/', (req, res) => {
       <a href="#contacts">Contacts</a>
       <a href="/join">Join Page</a>
     </nav>
+    ${otherLinks ? `<div class="other-links" style="margin-top:.5rem;font-size:.9rem">Other interfaces: ${otherLinks}</div>` : ''}
   </header>
   <main>
     <div class="card">
