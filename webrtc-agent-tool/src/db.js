@@ -18,6 +18,10 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT now()
     );
 
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS address TEXT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS company TEXT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS last_action TEXT;
+
     CREATE TABLE IF NOT EXISTS calls (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       contact_id UUID REFERENCES contacts(id),
