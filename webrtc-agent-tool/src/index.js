@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { v4: uuid } = require('uuid');
 const { WebhookReceiver, SipClient } = require('livekit-server-sdk');
 const { pool, init } = require('./db');
@@ -39,6 +41,36 @@ async function postWebhook(room, event, data = {}) {
     console.log(JSON.stringify({ level: 'warn', event: 'webhook_failed', room, error: e.message }));
   }
 }
+
+// Diagnostic endpoints
+app.get('/health', (req, res) => res.json({ status: 'ok', service: 'webrtc-agent-tool', time: new Date().toISOString() }));
+
+app.get('/backup-status', (req, res) => {
+  const statusPath = path.join(process.cwd(), 'backups', 'status.json');
+  try {
+    const data = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
+    res.json(data);
+  } catch {
+    res.json({ error: 'no backup status found', path: statusPath });
+  }
+});
+
+app.get('/status', async (req, res) => {
+  let db = 'unknown';
+  try {
+    await pool.query('SELECT 1');
+    db = 'ok';
+  } catch (e) {
+    db = e.message;
+  }
+  res.json({
+    service: 'webrtc-agent-tool',
+    time: new Date().toISOString(),
+    database: db,
+    livekit_configured: !!(LIVEKIT_API_KEY && LIVEKIT_API_SECRET),
+    public_base_url: PUBLIC_BASE_URL,
+  });
+});
 
 // ---------- Simple Agent Dashboard UI ----------
 app.get('/', (req, res) => {
@@ -169,8 +201,6 @@ async function searchContacts() {
 </script>
 </body></html>`);
 });
-
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 // LiveKit webhook receiver
 app.post('/livekit/webhook', async (req, res) => {
