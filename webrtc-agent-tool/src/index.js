@@ -112,6 +112,11 @@ app.get('/channels', auth, async (req, res) => {
   res.json(rows);
 });
 
+app.get('/channels/recent', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT name, last_seen FROM channels ORDER BY last_seen DESC LIMIT 8');
+  res.json(rows);
+});
+
 app.post('/channels/:name/pin', auth, async (req, res) => {
   await pool.query('UPDATE channels SET pinned = true WHERE name = $1', [req.params.name]);
   res.json({ ok: true });
@@ -120,6 +125,13 @@ app.post('/channels/:name/pin', auth, async (req, res) => {
 app.post('/channels/:name/unpin', auth, async (req, res) => {
   await pool.query('UPDATE channels SET pinned = false WHERE name = $1', [req.params.name]);
   res.json({ ok: true });
+});
+
+app.get('/calls/recent', auth, async (req, res) => {
+  const { rows } = await pool.query(
+    'SELECT id, room, direction, type, status, started_at FROM calls ORDER BY started_at DESC LIMIT 12'
+  );
+  res.json(rows);
 });
 
 app.post('/transfer', auth, async (req, res) => {
@@ -151,9 +163,9 @@ app.get('/', (req, res) => {
   .brand { padding:1.1rem 1.2rem; display:flex; align-items:center; gap:.6rem; border-bottom:1px solid #1e293b; }
   .brand-icon { width:28px; height:28px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; }
   .section-title { padding:1rem 1.2rem .4rem; font-size:.7rem; text-transform:uppercase; color:#64748b; }
-  .room-list { flex:1; overflow:auto; }
-  .room { padding:.65rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; }
-  .room:hover, .room.active { background:#1e293b; }
+  .room-list, .recent-list { overflow:auto; }
+  .room, .recent-item { padding:.55rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; font-size:.85rem; }
+  .room:hover, .room.active, .recent-item:hover { background:#1e293b; }
   .room .dot { width:8px; height:8px; border-radius:50%; }
   .dot.idle { background:#64748b; } .dot.busy { background:#ef4444; } .dot.hold { background:#f59e0b; } .dot.n8n { background:#3b82f6; }
   .room .info { flex:1; }
@@ -173,14 +185,14 @@ app.get('/', (req, res) => {
   .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; align-items:center; }
   .composer input[type=text] { flex:1; padding:.6rem; border:1px solid var(--border); border-radius:8px; }
   .composer button { background:var(--accent); color:white; border:none; border-radius:8px; padding:.6rem 1rem; cursor:pointer; }
-  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
+  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; overflow:auto; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
   .inbound { border-left:4px solid var(--accent); }
   .from-n8n { border-left-color:#3b82f6; }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
-  .channel-btn { width:100%; text-align:left; margin-bottom:.3rem; padding:.4rem .6rem; border:1px solid var(--border); background:#f8fafc; border-radius:6px; cursor:pointer; }
+  .channel-btn, .call-item { width:100%; text-align:left; margin-bottom:.3rem; padding:.4rem .6rem; border:1px solid var(--border); background:#f8fafc; border-radius:6px; cursor:pointer; font-size:.85rem; }
   .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
   #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
@@ -193,6 +205,8 @@ app.get('/', (req, res) => {
   <div class="key-input"><input id="apiKeyInput" type="password" placeholder="API key" onchange="saveKey()"></div>
   <div class="section-title">Active Rooms</div>
   <div class="room-list" id="roomList"></div>
+  <div class="section-title">Recent</div>
+  <div class="recent-list" id="recentRooms"></div>
 </div>
 <div class="main">
   <div class="topbar">
@@ -223,6 +237,10 @@ app.get('/', (req, res) => {
         <select id="channelSelect"></select>
         <button onclick="pinSelected()" style="width:100%;margin-bottom:.5rem">Pin to my list</button>
         <div id="pinnedList"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">Recent Calls</h3>
+        <div id="recentCalls"></div>
       </div>
       <div class="card">
         <h3 style="margin-bottom:.6rem">Dial Pad</h3>
@@ -262,6 +280,7 @@ async function placeCall() {
     const data = await r.json();
     status(data.error || ('Dialing ' + phone));
     if (!data.error) document.getElementById('dialNumber').value = '';
+    loadRecentCalls();
   } catch { status('Call failed'); }
 }
 async function transferTo(channel) {
@@ -282,6 +301,25 @@ async function loadChannels() {
     document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
       '<button class="channel-btn" onclick="transferTo(\''+c.name+'\')">→ '+c.name+'</button>'
     ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
+  } catch {}
+}
+async function loadRecentRooms() {
+  try {
+    const r = await fetch('/channels/recent', { headers: getHeaders() });
+    const rooms = await r.json();
+    document.getElementById('recentRooms').innerHTML = rooms.map(rm =>
+      '<div class="recent-item" onclick="selectRoom(\''+rm.name+'\')">'+rm.name+'</div>'
+    ).join('') || '<div style="padding:.5rem 1.2rem;color:#94a3b8;font-size:.8rem">None</div>';
+  } catch {}
+}
+async function loadRecentCalls() {
+  try {
+    const r = await fetch('/calls/recent', { headers: getHeaders() });
+    const calls = await r.json();
+    document.getElementById('recentCalls').innerHTML = calls.map(c =>
+      '<div class="call-item" onclick="selectRoom(\''+(c.room||'')+'\')">' +
+      (c.direction||'') + ' · ' + (c.room||'') + '<br><small>' + new Date(c.started_at).toLocaleString() + '</small></div>'
+    ).join('') || '<div style="font-size:.8rem;color:#64748b">No recent calls</div>';
   } catch {}
 }
 async function pinSelected() {
@@ -305,6 +343,7 @@ async function refreshRooms() {
   } catch { status('Could not load rooms'); }
 }
 async function selectRoom(room) {
+  if (!room) return;
   currentRoom = room;
   document.getElementById('currentRoom').textContent = room;
   status('Loading ' + room);
@@ -359,10 +398,14 @@ async function checkInbound() {
   } catch {}
 }
 loadChannels();
+loadRecentRooms();
+loadRecentCalls();
 refreshRooms();
 setInterval(refreshRooms, 10000);
 setInterval(checkInbound, 4000);
 setInterval(loadChannels, 15000);
+setInterval(loadRecentRooms, 15000);
+setInterval(loadRecentCalls, 20000);
 </script>
 </body></html>`);
 });
@@ -409,6 +452,10 @@ app.post('/calls/outbound', auth, async (req, res) => {
   await ensureRoom(room);
   try {
     await sipClient.createSipParticipant(trunk, phone, room, { participantIdentity: 'sip-' + phone.replace(/\D/g, '') });
+    await pool.query(
+      'INSERT INTO calls (room, direction, type, status) VALUES ($1, $2, $3, $4)',
+      [room, 'outbound', 'sip', 'dialing']
+    ).catch(() => {});
     res.json({ room, status: 'dialing', phone });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
