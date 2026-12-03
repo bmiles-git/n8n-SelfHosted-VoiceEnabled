@@ -53,11 +53,15 @@ async function init() {
     );
 
     CREATE TABLE IF NOT EXISTS channels (
-      name TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      user_id TEXT NOT NULL DEFAULT 'default',
       type TEXT DEFAULT 'room',
       pinned BOOLEAN DEFAULT false,
-      last_seen TIMESTAMPTZ DEFAULT now()
+      last_seen TIMESTAMPTZ DEFAULT now(),
+      PRIMARY KEY (name, user_id)
     );
+
+    ALTER TABLE channels ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'default';
   `);
   console.log(JSON.stringify({ level: 'info', event: 'db_initialized' }));
 }
