@@ -8,6 +8,7 @@ const { WebhookReceiver, SipClient, RoomServiceClient } = require('livekit-serve
 const { pool, init } = require('./db');
 const { createToken, ensureRoom, roomService } = require('./livekit');
 const { callTypeFromRoom, allowedActions } = require('./call-types');
+const { mountActionRoutes } = require('./routes-actions');
 
 const app = express();
 app.use(express.json());
@@ -46,6 +47,8 @@ function auth(req, res, next) {
   req.userId = userIdFromKey(key);
   next();
 }
+
+mountActionRoutes(app, { auth, ensureRoom, createToken, PUBLIC_BASE_URL, sipClient, roomService, roomClient });
 
 function isAgentIdentity(id) {
   return id && (id.startsWith('agent-') || id.startsWith('workflow-'));
@@ -153,47 +156,6 @@ app.get('/room/:name/type', auth, (req, res) => {
   res.json({ room: req.params.name, type, actions: allowedActions(type) });
 });
 
-app.post('/transfer', auth, async (req, res) => {
-  const { fromRoom, toChannel, participant } = req.body;
-  if (!fromRoom || !toChannel) return res.status(400).json({ error: 'fromRoom and toChannel required' });
-
-  const type = callTypeFromRoom(fromRoom);
-  const actions = allowedActions(type);
-  const targetIsHold = toChannel.endsWith('-hold');
-
-  if (type === 'sip' && (targetIsHold || !actions.handoffWebRTC)) {
-    return res.status(400).json({
-      error: 'SIP calls cannot be held or handed to a WebRTC agent. Use SIP transfer or mute in the same room.',
-      type,
-      actions
-    });
-  }
-
-  if (!actions.handoffWebRTC && !targetIsHold) {
-    return res.status(400).json({ error: 'Handoff not allowed for this call type', type, actions });
-  }
-
-  await ensureRoom(toChannel);
-  const token = await createToken(toChannel, 'agent-' + req.userId, { source: 'handoff', from: fromRoom, callType: type });
-  const joinUrl = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(toChannel)}&token=${token}`;
-  const payload = {
-    type: 'handoff',
-    callType: type,
-    from: fromRoom,
-    to: toChannel,
-    participant: participant || null,
-    joinUrl,
-    userId: req.userId,
-    ts: new Date().toISOString()
-  };
-  try {
-    await roomClient.sendData(toChannel, Buffer.from(JSON.stringify(payload)), 'reliable');
-    await postWebhook(toChannel, 'handoff', payload);
-    await postWebhook(fromRoom, 'handoff', payload);
-    res.json({ ok: true, payload, joinUrl, type });
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
 app.get('/', (req, res) => {
   const links = [N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`, GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`].filter(Boolean).join(' · ');
   res.send(`<!DOCTYPE html>
@@ -235,12 +197,11 @@ app.get('/', (req, res) => {
   .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; overflow:auto; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
   .inbound { border-left:4px solid var(--accent); }
-  .from-n8n { border-left-color:#3b82f6; }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
+  .action-btn { flex:1; padding:.5rem; border:1px solid var(--border); background:#f8fafc; border-radius:8px; cursor:pointer; }
   .channel-btn, .call-item { width:100%; text-align:left; margin-bottom:.3rem; padding:.4rem .6rem; border:1px solid var(--border); background:#f8fafc; border-radius:6px; cursor:pointer; font-size:.85rem; }
-  .channel-btn:disabled { opacity:.5; cursor:not-allowed; }
   .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
   #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
@@ -280,6 +241,15 @@ app.get('/', (req, res) => {
       <div class="card inbound" id="inboundCard" style="display:none">
         <h3 id="inboundTitle" style="margin-bottom:.4rem">Incoming</h3>
         <div id="inboundBody"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">Call Actions</h3>
+        <div style="display:flex;gap:.4rem;margin-bottom:.5rem">
+          <button class="action-btn" onclick="doHold()">Hold</button>
+          <button class="action-btn" onclick="doTransfer()">Transfer</button>
+        </div>
+        <input id="transferTarget" placeholder="Channel name or SIP number" style="width:100%;padding:.45rem;border:1px solid var(--border);border-radius:6px;margin-bottom:.4rem">
+        <div id="actionHint" style="font-size:.75rem;color:#64748b"></div>
       </div>
       <div class="card">
         <h3 style="margin-bottom:.5rem">My Channels</h3>
@@ -334,19 +304,27 @@ async function placeCall() {
     loadRecentCalls();
   } catch { status('Call failed'); }
 }
-async function handoffTo(channel) {
+async function doHold() {
   if (!currentRoom) return status('Select a room first');
-  if (currentType === 'sip') return status('SIP calls cannot be handed to a WebRTC channel');
-  if (!currentActions.handoffWebRTC) return status('Handoff not available for this call type');
-  status('Handing off to ' + channel);
+  status('Holding...');
   try {
-    const r = await fetch('/transfer', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ fromRoom: currentRoom, toChannel: channel }) });
+    const r = await fetch('/hold', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ room: currentRoom }) });
     const data = await r.json();
-    if (data.ok) {
-      status('Handed to ' + channel);
-      if (data.joinUrl) window.open(data.joinUrl, '_blank');
-    } else status(data.error || 'Handoff failed');
-  } catch { status('Handoff failed'); }
+    status(data.ok ? ('Hold via ' + data.mechanism) : (data.error || 'Hold failed'));
+    if (data.joinUrl) window.open(data.joinUrl, '_blank');
+  } catch { status('Hold failed'); }
+}
+async function doTransfer() {
+  if (!currentRoom) return status('Select a room first');
+  const target = document.getElementById('transferTarget').value.trim() || document.getElementById('channelSelect').value;
+  if (!target) return status('Enter a channel or number');
+  status('Transferring...');
+  try {
+    const r = await fetch('/transfer', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ fromRoom: currentRoom, toChannel: target }) });
+    const data = await r.json();
+    status(data.ok ? ('Transfer via ' + data.mechanism) : (data.error || 'Transfer failed'));
+    if (data.joinUrl) window.open(data.joinUrl, '_blank');
+  } catch { status('Transfer failed'); }
 }
 async function loadChannels() {
   try {
@@ -354,14 +332,10 @@ async function loadChannels() {
     allChannels = await r.json();
     const sel = document.getElementById('channelSelect');
     sel.innerHTML = allChannels.map(c => '<option value="'+c.name+'">' + c.name + (c.pinned ? ' ★' : '') + '</option>').join('');
-    renderPinned();
+    document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
+      '<button class="channel-btn" onclick="document.getElementById(\'transferTarget\').value=\''+c.name+'\'">' + c.name + '</button>'
+    ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
   } catch {}
-}
-function renderPinned() {
-  const disabled = currentType === 'sip' || !currentActions.handoffWebRTC;
-  document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
-    '<button class="channel-btn" ' + (disabled ? 'disabled' : '') + ' onclick="handoffTo(\''+c.name+'\')">Hand to '+c.name+'</button>'
-  ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
 }
 async function loadRecentRooms() {
   try {
@@ -413,8 +387,10 @@ async function selectRoom(room) {
     const info = await tr.json();
     currentType = info.type;
     currentActions = info.actions || {};
-    document.getElementById('callTypeBadge').textContent = 'Type: ' + currentType + (currentType === 'sip' ? ' (no WebRTC hold)' : '');
-    renderPinned();
+    document.getElementById('callTypeBadge').textContent = 'Type: ' + currentType;
+    document.getElementById('actionHint').textContent = currentType === 'sip'
+      ? 'Hold = SIP mute · Transfer = SIP REFER'
+      : 'Hold = WebRTC hold room · Transfer = WebRTC handoff';
   } catch { currentType = ''; }
   try {
     const r = await fetch('/chat/' + encodeURIComponent(room), { headers: getHeaders() });
@@ -458,10 +434,7 @@ async function checkInbound() {
     const events = await r.json();
     const latest = events[events.length - 1];
     if (latest && Date.now() - new Date(latest.ts).getTime() < 30000) {
-      const fromN8n = latest.fromN8n;
       document.getElementById('inboundCard').style.display = 'block';
-      document.getElementById('inboundCard').className = 'card inbound' + (fromN8n ? ' from-n8n' : '');
-      document.getElementById('inboundTitle').textContent = fromN8n ? 'From n8n' : 'Incoming';
       document.getElementById('inboundBody').innerHTML = '<div><b>' + (latest.participant || 'Caller') + '</b></div><div style="font-size:.8rem;color:#64748b">' + latest.room + '</div>';
     } else document.getElementById('inboundCard').style.display = 'none';
   } catch {}
