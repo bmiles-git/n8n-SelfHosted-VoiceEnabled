@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const multer = require('multer');
 const { v4: uuid } = require('uuid');
 const { WebhookReceiver, SipClient, RoomServiceClient } = require('livekit-server-sdk');
@@ -14,8 +15,6 @@ app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
 const upload = multer({ dest: path.join(__dirname, '..', 'uploads') });
 const HOLD_FILE = path.join(__dirname, '..', 'hold', 'hold.mp3');
-const HOLD_ROOM = process.env.HOLD_ROOM || 'hold';
-const N8N_CHANNELS = (process.env.N8N_CHANNELS || 'support,sales').split(',').map(s => s.trim()).filter(Boolean);
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
@@ -34,15 +33,29 @@ const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRE
 const webhookReceiver = new WebhookReceiver(LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const roomClient = new RoomServiceClient(LIVEKIT_HOST.replace(/^ws/, 'http'), LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 
+function userIdFromKey(key) {
+  if (!key) return 'default';
+  return crypto.createHash('sha256').update(key).digest('hex').slice(0, 12);
+}
+
 function auth(req, res, next) {
   if (!API_KEY) return next();
   const key = req.headers['x-api-key'] || req.query.api_key;
   if (key !== API_KEY) return res.status(401).json({ error: 'unauthorized' });
+  req.userId = userIdFromKey(key);
   next();
 }
 
 function isAgentIdentity(id) {
   return id && (id.startsWith('agent-') || id.startsWith('workflow-'));
+}
+
+function holdRoomFor(userId) {
+  return `${userId}-hold`;
+}
+
+function queueRoomFor(userId) {
+  return `${userId}-queue`;
 }
 
 async function postWebhook(room, event, data = {}) {
@@ -60,11 +73,11 @@ function pushChat(room, entry) {
   if (list.length > 100) list.shift();
 }
 
-async function upsertChannel(name, type = 'room') {
+async function upsertChannel(name, userId, type = 'room', pinned = false) {
   await pool.query(
-    `INSERT INTO channels (name, type, last_seen) VALUES ($1, $2, now())
-     ON CONFLICT (name) DO UPDATE SET last_seen = now()`,
-    [name, type]
+    `INSERT INTO channels (name, user_id, type, pinned, last_seen) VALUES ($1, $2, $3, $4, now())
+     ON CONFLICT (name, user_id) DO UPDATE SET last_seen = now()`,
+    [name, userId, type, pinned]
   );
 }
 
@@ -105,25 +118,25 @@ app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.get('/inbound', auth, (req, res) => res.json(inboundEvents.slice(-5)));
+app.get('/inbound', auth, (req, res) => res.json(inboundEvents.filter(e => !e.userId || e.userId === req.userId).slice(-5)));
 
 app.get('/channels', auth, async (req, res) => {
-  const { rows } = await pool.query('SELECT name, type, pinned FROM channels ORDER BY name');
+  const { rows } = await pool.query('SELECT name, type, pinned FROM channels WHERE user_id = $1 ORDER BY name', [req.userId]);
   res.json(rows);
 });
 
 app.get('/channels/recent', auth, async (req, res) => {
-  const { rows } = await pool.query('SELECT name, last_seen FROM channels ORDER BY last_seen DESC LIMIT 8');
+  const { rows } = await pool.query('SELECT name, last_seen FROM channels WHERE user_id = $1 ORDER BY last_seen DESC LIMIT 8', [req.userId]);
   res.json(rows);
 });
 
 app.post('/channels/:name/pin', auth, async (req, res) => {
-  await pool.query('UPDATE channels SET pinned = true WHERE name = $1', [req.params.name]);
+  await pool.query('UPDATE channels SET pinned = true WHERE name = $1 AND user_id = $2', [req.params.name, req.userId]);
   res.json({ ok: true });
 });
 
 app.post('/channels/:name/unpin', auth, async (req, res) => {
-  await pool.query('UPDATE channels SET pinned = false WHERE name = $1', [req.params.name]);
+  await pool.query('UPDATE channels SET pinned = false WHERE name = $1 AND user_id = $2', [req.params.name, req.userId]);
   res.json({ ok: true });
 });
 
@@ -138,12 +151,22 @@ app.post('/transfer', auth, async (req, res) => {
   const { fromRoom, toChannel, participant } = req.body;
   if (!fromRoom || !toChannel) return res.status(400).json({ error: 'fromRoom and toChannel required' });
   await ensureRoom(toChannel);
-  const payload = { type: 'transfer', from: fromRoom, to: toChannel, participant: participant || null, ts: new Date().toISOString() };
+  const token = await createToken(toChannel, 'agent-' + req.userId, { source: 'handoff', from: fromRoom });
+  const joinUrl = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(toChannel)}&token=${token}`;
+  const payload = {
+    type: 'handoff',
+    from: fromRoom,
+    to: toChannel,
+    participant: participant || null,
+    joinUrl,
+    userId: req.userId,
+    ts: new Date().toISOString()
+  };
   try {
     await roomClient.sendData(toChannel, Buffer.from(JSON.stringify(payload)), 'reliable');
-    await postWebhook(toChannel, 'transfer', payload);
-    await postWebhook(fromRoom, 'transfer', payload);
-    res.json({ ok: true, payload });
+    await postWebhook(toChannel, 'handoff', payload);
+    await postWebhook(fromRoom, 'handoff', payload);
+    res.json({ ok: true, payload, joinUrl });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -203,7 +226,7 @@ app.get('/', (req, res) => {
 <div class="sidebar">
   <div class="brand"><div class="brand-icon">📞</div><strong>Agent Softphone</strong></div>
   <div class="key-input"><input id="apiKeyInput" type="password" placeholder="API key" onchange="saveKey()"></div>
-  <div class="section-title">Active Rooms</div>
+  <div class="section-title">My Rooms</div>
   <div class="room-list" id="roomList"></div>
   <div class="section-title">Recent</div>
   <div class="recent-list" id="recentRooms"></div>
@@ -233,9 +256,9 @@ app.get('/', (req, res) => {
         <div id="inboundBody"></div>
       </div>
       <div class="card">
-        <h3 style="margin-bottom:.5rem">Channels</h3>
+        <h3 style="margin-bottom:.5rem">My Channels</h3>
         <select id="channelSelect"></select>
-        <button onclick="pinSelected()" style="width:100%;margin-bottom:.5rem">Pin to my list</button>
+        <button onclick="pinSelected()" style="width:100%;margin-bottom:.4rem">Pin</button>
         <div id="pinnedList"></div>
       </div>
       <div class="card">
@@ -261,7 +284,7 @@ let apiKey = localStorage.getItem('voiceApiKey') || '';
 let currentRoom = '';
 let allChannels = [];
 document.getElementById('apiKeyInput').value = apiKey;
-function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); localStorage.setItem('voiceApiKey', apiKey); status('Key saved'); }
+function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); localStorage.setItem('voiceApiKey', apiKey); status('Key saved'); loadChannels(); refreshRooms(); }
 function getHeaders() { return apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
 function status(msg) { document.getElementById('status').textContent = msg; }
 function dial(d) { document.getElementById('dialNumber').value += d; }
@@ -283,14 +306,17 @@ async function placeCall() {
     loadRecentCalls();
   } catch { status('Call failed'); }
 }
-async function transferTo(channel) {
+async function handoffTo(channel) {
   if (!currentRoom) return status('Select a room first');
-  status('Transferring to ' + channel);
+  status('Handing off to ' + channel);
   try {
     const r = await fetch('/transfer', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ fromRoom: currentRoom, toChannel: channel }) });
     const data = await r.json();
-    status(data.ok ? 'Sent to ' + channel : (data.error || 'Transfer failed'));
-  } catch { status('Transfer failed'); }
+    if (data.ok) {
+      status('Handed to ' + channel);
+      if (data.joinUrl) window.open(data.joinUrl, '_blank');
+    } else status(data.error || 'Handoff failed');
+  } catch { status('Handoff failed'); }
 }
 async function loadChannels() {
   try {
@@ -299,7 +325,7 @@ async function loadChannels() {
     const sel = document.getElementById('channelSelect');
     sel.innerHTML = allChannels.map(c => '<option value="'+c.name+'">' + c.name + (c.pinned ? ' ★' : '') + '</option>').join('');
     document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
-      '<button class="channel-btn" onclick="transferTo(\''+c.name+'\')">→ '+c.name+'</button>'
+      '<button class="channel-btn" onclick="handoffTo(\''+c.name+'\')">Hand to '+c.name+'</button>'
     ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
   } catch {}
 }
@@ -334,12 +360,12 @@ async function refreshRooms() {
     const rooms = await r.json();
     document.getElementById('roomList').innerHTML = (rooms || []).map(rm => {
       let cls = 'idle';
-      if (rm.room === '${HOLD_ROOM}') cls = 'hold';
+      if (rm.room.endsWith('-hold')) cls = 'hold';
       else if (allChannels.find(c => c.name === rm.room && c.pinned)) cls = 'n8n';
       else if (rm.participants > 0) cls = 'busy';
       return '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
         '<div class="dot ' + cls + '"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>';
-    }).join('') || '<div style="padding:1rem;color:#94a3b8;font-size:.85rem">No active rooms</div>';
+    }).join('') || '<div style="padding:1rem;color:#94a3b8;font-size:.85rem">No rooms</div>';
   } catch { status('Could not load rooms'); }
 }
 async function selectRoom(room) {
@@ -416,7 +442,6 @@ app.post('/livekit/webhook', async (req, res) => {
     const room = event.room?.name;
     const identity = event.participant?.identity;
     if (room) {
-      await upsertChannel(room).catch(() => {});
       await postWebhook(room, event.event, { participant: identity });
       if (event.event === 'participant_joined') {
         inboundEvents.push({ room, participant: identity, fromN8n: isAgentIdentity(identity), ts: new Date().toISOString() });
@@ -428,34 +453,31 @@ app.post('/livekit/webhook', async (req, res) => {
 });
 
 app.post('/links', auth, async (req, res) => {
-  const room = req.body.room || `call-${uuid().slice(0, 8)}`;
+  const room = req.body.room || `${req.userId}-call-${uuid().slice(0, 6)}`;
   await ensureRoom(room);
-  await upsertChannel(room).catch(() => {});
+  await upsertChannel(room, req.userId).catch(() => {});
   if (req.body.webhook) webhooks.set(room, req.body.webhook);
   const token = await createToken(room, req.body.identity || 'user', req.body.metadata || {});
   res.json({ room, url: `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}` });
 });
 
 app.get('/me/link', auth, async (req, res) => {
-  const room = process.env.PERSONAL_ROOM || 'my-queue';
+  const room = queueRoomFor(req.userId);
   await ensureRoom(room);
-  const token = await createToken(room, 'agent-' + Date.now(), { role: 'agent' });
+  const token = await createToken(room, 'agent-' + req.userId, { role: 'agent' });
   res.json({ room, url: `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}` });
 });
 
 app.post('/calls/outbound', auth, async (req, res) => {
   const { phone } = req.body;
   if (!phone) return res.status(400).json({ error: 'phone required' });
-  const room = `sip-${uuid().slice(0, 8)}`;
+  const room = `${req.userId}-sip-${uuid().slice(0, 6)}`;
   const trunk = process.env.SIP_TRUNK_ID;
   if (!trunk) return res.status(400).json({ error: 'SIP_TRUNK_ID not set' });
   await ensureRoom(room);
   try {
     await sipClient.createSipParticipant(trunk, phone, room, { participantIdentity: 'sip-' + phone.replace(/\D/g, '') });
-    await pool.query(
-      'INSERT INTO calls (room, direction, type, status) VALUES ($1, $2, $3, $4)',
-      [room, 'outbound', 'sip', 'dialing']
-    ).catch(() => {});
+    await pool.query('INSERT INTO calls (room, direction, type, status) VALUES ($1, $2, $3, $4)', [room, 'outbound', 'sip', 'dialing']).catch(() => {});
     res.json({ room, status: 'dialing', phone });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -463,17 +485,21 @@ app.post('/calls/outbound', auth, async (req, res) => {
 app.get('/presence', auth, async (req, res) => {
   try {
     const rooms = await roomService.listRooms();
-    const summary = await Promise.all(rooms.map(async r => {
-      await upsertChannel(r.name).catch(() => {});
+    const mine = rooms.filter(r => r.name.startsWith(req.userId + '-') || r.name === holdRoomFor(req.userId) || r.name === queueRoomFor(req.userId));
+    const summary = await Promise.all(mine.map(async r => {
+      await upsertChannel(r.name, req.userId).catch(() => {});
       return { room: r.name, participants: (await roomService.listParticipants(r.name)).length };
     }));
     const known = new Set(summary.map(s => s.room));
-    if (!known.has(HOLD_ROOM)) summary.push({ room: HOLD_ROOM, participants: 0 });
-    const pinned = await pool.query('SELECT name FROM channels WHERE pinned = true');
+    const hold = holdRoomFor(req.userId);
+    const queue = queueRoomFor(req.userId);
+    if (!known.has(hold)) summary.push({ room: hold, participants: 0 });
+    if (!known.has(queue)) summary.push({ room: queue, participants: 0 });
+    const pinned = await pool.query('SELECT name FROM channels WHERE user_id = $1 AND pinned = true', [req.userId]);
     pinned.rows.forEach(p => { if (!known.has(p.name)) summary.push({ room: p.name, participants: 0 }); });
     res.json(summary);
   } catch {
-    res.json([{ room: HOLD_ROOM, participants: 0 }]);
+    res.json([{ room: holdRoomFor(req.userId || 'default'), participants: 0 }]);
   }
 });
 
@@ -511,15 +537,6 @@ try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { status.
 });
 
 init().then(async () => {
-  await ensureRoom(HOLD_ROOM).catch(() => {});
-  for (const c of N8N_CHANNELS) {
-    await ensureRoom(c).catch(() => {});
-    await pool.query(
-      `INSERT INTO channels (name, type, pinned) VALUES ($1, 'n8n', true)
-       ON CONFLICT (name) DO UPDATE SET pinned = true`,
-      [c]
-    ).catch(() => {});
-  }
   app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT })));
 }).catch(err => {
   console.error(JSON.stringify({ level: 'error', event: 'startup_failed', error: err.message }));
