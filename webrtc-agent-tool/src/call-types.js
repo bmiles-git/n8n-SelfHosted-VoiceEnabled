@@ -7,25 +7,14 @@ function callTypeFromRoom(room) {
 }
 
 function allowedActions(type) {
+  // Same buttons for both; backend chooses the mechanism
   if (type === 'sip') {
-    return {
-      handoffWebRTC: false,
-      holdWebRTC: false,
-      sipTransfer: true,
-      mute: true,
-      chat: true
-    };
+    return { hold: true, transfer: true, mechanism: 'sip', chat: true };
   }
   if (type === 'webrtc' || type === 'queue') {
-    return {
-      handoffWebRTC: true,
-      holdWebRTC: true,
-      sipTransfer: false,
-      mute: true,
-      chat: true
-    };
+    return { hold: true, transfer: true, mechanism: 'webrtc', chat: true };
   }
-  return { handoffWebRTC: false, holdWebRTC: false, sipTransfer: false, mute: true, chat: true };
+  return { hold: false, transfer: false, mechanism: 'none', chat: true };
 }
 
 module.exports = { callTypeFromRoom, allowedActions };
