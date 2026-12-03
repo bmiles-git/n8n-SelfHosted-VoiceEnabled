@@ -1,21 +1,14 @@
 # Agent Dashboard
 
-The landing page is designed to feel more like Microsoft Teams or a lightweight Salesforce console.
+## Live page
+The root of the voice host is the agent workspace (Teams-style layout).
 
-## Layout
+## Static sample
+Open [`dashboard-sample.html`](dashboard-sample.html) to see a fuller mock:
 
-- **Left sidebar**: API key + list of active rooms (presence)
-- **Main area**:
-  - Header showing the selected room
-  - Large chat area
-  - Composer at the bottom
-- **Floating dialer** (bottom-right): number field + dial pad + Call button
+- Left sidebar with active rooms (BLF-style)
+- Main chat area for the selected room
+- Floating dialer
+- Inbound call popup with customer name, number, and last note
 
-## Behavior
-
-- Click a room in the sidebar to make it the active context
-- Chat messages are sent into that LiveKit room
-- Dialer stays available without covering the chat
-- Rooms refresh automatically every few seconds
-
-This keeps calling, presence, and messaging in one workspace.
+This is the direction the live page is heading toward.
