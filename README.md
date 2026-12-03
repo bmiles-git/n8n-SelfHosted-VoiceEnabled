@@ -74,6 +74,7 @@ flowchart LR
 - LiveKit webhook forwarding to n8n
 - Configurable ports via `.env`
 - Automated config generation + host-folder backups
+- Simple API-key auth (store the key in n8n’s credential manager)
 
 ## Quick start
 
@@ -90,8 +91,12 @@ docker compose up -d
 Then open:
 - n8n → `https://$N8N_HOST:8443`
 - Grafana → `https://$GRAFANA_HOST:8443`
-- **Voice agent dashboard** → `https://$VOICE_HOST:8443` (or `/?api_key=...`)
+- **Voice agent dashboard** → `https://$VOICE_HOST:8443`
 - Voice join links → generated from the dashboard
+
+## n8n Authentication
+
+See [docs/N8N-AUTH.md](docs/N8N-AUTH.md) for the exact steps to store the API key in n8n’s Header Auth credential.
 
 ## Grafana dashboards
 
@@ -101,6 +106,7 @@ Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
+- [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
 - [examples/](examples/) — n8n workflow sketches
 - [grafana/](grafana/) — dashboards
 - [ARCHITECTURE.md](ARCHITECTURE.md)
