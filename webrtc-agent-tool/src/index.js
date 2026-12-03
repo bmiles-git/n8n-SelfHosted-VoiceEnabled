@@ -10,8 +10,9 @@ const { createToken, ensureRoom, roomService } = require('./livekit');
 const app = express();
 app.use(express.json());
 app.use(express.raw({ type: 'application/webhook+json' }));
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 
-const upload = multer({ dest: path.join(__dirname, '..', 'hold') });
+const upload = multer({ dest: path.join(__dirname, '..', 'uploads') });
 const HOLD_FILE = path.join(__dirname, '..', 'hold', 'hold.mp3');
 
 const PORT = process.env.PORT || 3000;
@@ -23,7 +24,6 @@ const LIVEKIT_HOST = process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880';
 const CADDY_PORT = process.env.CADDY_PORT || '8443';
 const N8N_URL = process.env.N8N_HOST ? `https://${process.env.N8N_HOST}:${CADDY_PORT}` : '';
 const GRAFANA_URL = process.env.GRAFANA_HOST ? `https://${process.env.GRAFANA_HOST}:${CADDY_PORT}` : '';
-const SEARCH_URL = process.env.SEARCH_HOST ? `https://${process.env.SEARCH_HOST}:${CADDY_PORT}` : '';
 
 const webhooks = new Map();
 const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
@@ -45,8 +45,13 @@ async function postWebhook(room, event, data = {}) {
   } catch (e) {}
 }
 
+function linkify(text) {
+  return text.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+}
+
 app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 app.get('/hold.mp3', (req, res) => fs.existsSync(HOLD_FILE) ? res.sendFile(HOLD_FILE) : res.status(404).send('No hold music'));
+
 app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'no file' });
   fs.mkdirSync(path.dirname(HOLD_FILE), { recursive: true });
@@ -55,12 +60,39 @@ app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
 });
 
 app.post('/chat', auth, async (req, res) => {
-  const { room, message, from } = req.body;
-  if (!room || !message) return res.status(400).json({ error: 'room and message required' });
+  const { room, message, from, type, url, filename } = req.body;
+  if (!room || (!message && !url)) return res.status(400).json({ error: 'room and message or url required' });
+  const payload = {
+    type: type || 'chat',
+    from: from || 'dashboard',
+    message: message || '',
+    url: url || null,
+    filename: filename || null,
+    ts: new Date().toISOString()
+  };
   try {
-    await roomClient.sendData(room, Buffer.from(JSON.stringify({ type: 'chat', from: from || 'dashboard', message, ts: new Date().toISOString() })), 'reliable');
-    await postWebhook(room, 'chat', { from, message });
-    res.json({ ok: true });
+    await roomClient.sendData(room, Buffer.from(JSON.stringify(payload)), 'reliable');
+    await postWebhook(room, 'chat', payload);
+    res.json({ ok: true, payload });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
+  const { room, from } = req.body;
+  if (!req.file || !room) return res.status(400).json({ error: 'file and room required' });
+  const url = `${PUBLIC_BASE_URL}/uploads/${req.file.filename}`;
+  const payload = {
+    type: 'file',
+    from: from || 'dashboard',
+    message: req.file.originalname,
+    url,
+    filename: req.file.originalname,
+    ts: new Date().toISOString()
+  };
+  try {
+    await roomClient.sendData(room, Buffer.from(JSON.stringify(payload)), 'reliable');
+    await postWebhook(room, 'chat', payload);
+    res.json({ ok: true, url, filename: req.file.originalname });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -73,14 +105,12 @@ app.get('/', (req, res) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice — Agent Softphone</title>
 <style>
-  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; --red:#dc2626; }
+  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; }
   .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
   .brand { padding:1.1rem 1.2rem; display:flex; align-items:center; gap:.6rem; border-bottom:1px solid #1e293b; }
   .brand-icon { width:28px; height:28px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; }
-  .nav-item { padding:.55rem 1.2rem; font-size:.9rem; color:#cbd5e1; cursor:pointer; }
-  .nav-item:hover { background:#1e293b; }
   .section-title { padding:1rem 1.2rem .4rem; font-size:.7rem; text-transform:uppercase; color:#64748b; }
   .room-list { flex:1; overflow:auto; }
   .room { padding:.65rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; }
@@ -98,12 +128,13 @@ app.get('/', (req, res) => {
   .messages { flex:1; overflow:auto; padding:1rem; }
   .msg { margin-bottom:.8rem; }
   .msg .text { display:inline-block; background:#f1f5f9; padding:.5rem .8rem; border-radius:12px; }
+  .msg .text a { color:#0284c7; }
   .msg.me { text-align:right; }
   .msg.me .text { background:#e0f2fe; }
-  .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; }
-  .composer input { flex:1; padding:.6rem; border:1px solid var(--border); border-radius:8px; }
+  .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; align-items:center; }
+  .composer input[type=text] { flex:1; padding:.6rem; border:1px solid var(--border); border-radius:8px; }
   .composer button { background:var(--accent); color:white; border:none; border-radius:8px; padding:.6rem 1rem; cursor:pointer; }
-  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
+  .right { width:320px; padding:1rem; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
@@ -117,7 +148,6 @@ app.get('/', (req, res) => {
 <div class="sidebar">
   <div class="brand"><div class="brand-icon">📞</div><strong>Agent Softphone</strong></div>
   <div class="key-input"><input id="apiKeyInput" type="password" placeholder="API key" onchange="saveKey()"></div>
-  <div class="nav-item">Rooms</div>
   <div class="section-title">Active Rooms</div>
   <div class="room-list" id="roomList"></div>
 </div>
@@ -133,7 +163,9 @@ app.get('/', (req, res) => {
         <div class="chat-header">Chat</div>
         <div class="messages" id="chatArea"></div>
         <div class="composer">
-          <input id="chatMsg" placeholder="Type a message…" onkeydown="if(event.key==='Enter')sendChat()">
+          <input type="file" id="fileInput" style="display:none" onchange="uploadFile()">
+          <button onclick="document.getElementById('fileInput').click()" title="Attach file">📎</button>
+          <input id="chatMsg" type="text" placeholder="Message or paste a URL…" onkeydown="if(event.key==='Enter')sendChat()">
           <button onclick="sendChat()">Send</button>
         </div>
       </div>
@@ -161,6 +193,7 @@ function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(
 function getHeaders() { return apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
 function status(msg) { document.getElementById('status').textContent = msg; }
 function dial(d) { document.getElementById('dialNumber').value += d; }
+function linkify(text) { return text.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank">$1</a>'); }
 async function placeCall() {
   const phone = document.getElementById('dialNumber').value.trim();
   if (!phone) return status('Enter a number');
@@ -197,11 +230,30 @@ async function sendChat() {
     const r = await fetch('/chat', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ room: currentRoom, message, from: 'You' }) });
     const data = await r.json();
     if (data.ok) {
-      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text">' + message + '</div></div>';
+      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text">' + linkify(message) + '</div></div>';
       document.getElementById('chatMsg').value = '';
       status('Sent');
     } else status(data.error || 'Send failed');
   } catch { status('Send failed'); }
+}
+async function uploadFile() {
+  if (!currentRoom) return status('Select a room first');
+  const file = document.getElementById('fileInput').files[0];
+  if (!file) return;
+  status('Uploading...');
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('room', currentRoom);
+  fd.append('from', 'You');
+  try {
+    const r = await fetch('/chat/upload', { method: 'POST', headers: apiKey ? { 'x-api-key': apiKey } : {}, body: fd });
+    const data = await r.json();
+    if (data.ok) {
+      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text"><a href="' + data.url + '" target="_blank">' + data.filename + '</a></div></div>';
+      status('File shared');
+    } else status(data.error || 'Upload failed');
+  } catch { status('Upload failed'); }
+  document.getElementById('fileInput').value = '';
 }
 refreshRooms();
 setInterval(refreshRooms, 10000);
