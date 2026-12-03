@@ -1,13 +1,21 @@
 # Agent Dashboard
 
-Landing page with dial pad, lines (BLF), hold music upload, contact panel, and chat.
+The landing page is designed to feel more like Microsoft Teams or a lightweight Salesforce console.
 
-## Chat
+## Layout
 
-- Select a room from the presence list
-- Type a message and send
-- The agent-tool injects the message into the LiveKit room via data channel
-- Participants already in the room (browser or agent) can receive it
-- Also forwarded as a webhook event so n8n can react
+- **Left sidebar**: API key + list of active rooms (presence)
+- **Main area**:
+  - Header showing the selected room
+  - Large chat area
+  - Composer at the bottom
+- **Floating dialer** (bottom-right): number field + dial pad + Call button
 
-Useful for quick notes to someone already on a call or in a queue room.
+## Behavior
+
+- Click a room in the sidebar to make it the active context
+- Chat messages are sent into that LiveKit room
+- Dialer stays available without covering the chat
+- Rooms refresh automatically every few seconds
+
+This keeps calling, presence, and messaging in one workspace.
