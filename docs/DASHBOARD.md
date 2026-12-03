@@ -3,24 +3,31 @@
 The voice host root is the live agent softphone.
 
 ## Layout
-- Dark sidebar with active rooms (BLF-style dots)
-- Main chat area for the selected room
-- Right panel: inbound card + dial pad + n8n channels
+- Dark sidebar: Active Rooms (BLF) + Recent rooms
+- Main: chat for the selected room
+- Right panel: inbound card, channels (dropdown + pin), recent calls, dial pad
 
-## Features that work
-- **Per-room chat history** — click a room to load recent messages (text, URLs, files)
-- **Inbound card** — appears when a participant joins; labeled “From n8n” if identity starts with `agent-` or `workflow-`
-- **BLF status** — gray = idle, red = busy, amber = hold room, blue = n8n channel
-- **n8n channels** — rooms listed in `N8N_CHANNELS` are always shown; transfer button sends the current room’s context to that channel
-- Dial pad (outbound SIP)
-- File attach and URL auto-linking in chat
-- API key stored in the browser
+## Working features
+- Per-room chat history (text, URLs, files)
+- Inbound card (labeled “From n8n” when identity starts with `agent-` or `workflow-`)
+- BLF dots: gray idle, red busy, amber hold, blue pinned/n8n
+- Channels stored in Postgres; pin from dropdown; transfer button
+- Recent rooms (by last_seen) and recent calls lists
+- Dial pad → outbound SIP (logged to calls table)
+- Hold room always present
+- API key in browser localStorage
 
-## Hold room
-A dedicated room (default `hold`, set with `HOLD_ROOM`) is always present and shown with an amber dot.
+## Not yet wired (known gaps)
+- No true media move/transfer (transfer only sends a data message + webhook)
+- No in-browser audio softphone
+- Chat history is in-memory (lost on restart)
+- Hold music upload exists but is not played automatically in the hold room
+- Contact match on inbound is not shown in the UI yet
 
-## n8n channels
-Set `N8N_CHANNELS=support,sales` in `.env`. Those rooms appear in the sidebar and in the right-panel list. Use the Transfer button to notify the channel (webhook + data message).
+## Config
+- `HOLD_ROOM` — default `hold`
+- `N8N_CHANNELS` — comma-separated rooms seeded and pinned on startup
+- `AGENT_TOOL_API_KEY` — used by the dashboard
 
 ## Static sample
 See [`dashboard-sample.html`](dashboard-sample.html) for the target visual style.
