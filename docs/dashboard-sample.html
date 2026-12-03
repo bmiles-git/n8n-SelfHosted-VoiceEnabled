@@ -11,28 +11,37 @@
   .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
   .brand { padding:1.1rem 1.2rem; display:flex; align-items:center; gap:.6rem; border-bottom:1px solid #1e293b; }
   .brand-icon { width:28px; height:28px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; }
+  .nav { padding:.4rem 0; }
+  .nav-item { padding:.5rem 1.2rem; font-size:.85rem; color:#cbd5e1; }
+  .nav-item.active { background:#1e293b; color:white; }
   .section-title { padding:1rem 1.2rem .4rem; font-size:.7rem; text-transform:uppercase; color:#64748b; }
   .room { padding:.55rem 1.2rem; display:flex; align-items:center; gap:.6rem; }
   .room .dot { width:8px; height:8px; border-radius:50%; background:#64748b; }
   .room .dot.busy { background:#ef4444; }
   .room .dot.hold { background:#f59e0b; }
   .main { flex:1; display:flex; flex-direction:column; }
-  .topbar { background:white; border-bottom:1px solid var(--border); padding:.7rem 1.5rem; }
+  .topbar { background:white; border-bottom:1px solid var(--border); padding:.7rem 1.5rem; display:flex; justify-content:space-between; }
   .content { flex:1; display:flex; }
   .chat-panel { flex:1; padding:1rem; }
   .chat-card { background:white; border-radius:12px; border:1px solid var(--border); height:100%; padding:1rem; }
-  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
+  .right { width:340px; padding:1rem; display:flex; flex-direction:column; gap:1rem; overflow:auto; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
   .ring { border-left:4px solid var(--accent); }
   .action-btn { padding:.45rem .8rem; border:1px solid var(--border); background:#f8fafc; border-radius:8px; cursor:pointer; }
   .accept { background:var(--green); color:white; border:none; }
   .decline { background:var(--red); color:white; border:none; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; }
+  .contact { padding:.4rem 0; border-bottom:1px solid #f1f5f9; font-size:.85rem; }
 </style>
 </head>
 <body>
 <div class="sidebar">
   <div class="brand"><div class="brand-icon">📞</div><strong>Agent Softphone</strong></div>
+  <div class="nav">
+    <div class="nav-item active">Rooms</div>
+    <div class="nav-item">Contacts</div>
+    <div class="nav-item">Voicemail <span style="background:#0ea5e9;color:white;border-radius:10px;padding:0 .4rem;font-size:.7rem">2</span></div>
+  </div>
   <div class="section-title">My Rooms</div>
   <div class="room"><div class="dot busy"></div><div><div>user-bridge-x7k</div><div style="font-size:.7rem;color:#94a3b8">2 in room</div></div></div>
   <div class="room"><div class="dot hold"></div><div><div>user-hold</div><div style="font-size:.7rem;color:#94a3b8">hold</div></div></div>
@@ -41,8 +50,8 @@
 </div>
 <div class="main">
   <div class="topbar">
-    <strong>user-bridge-x7k</strong>
-    <div style="font-size:.75rem;color:#64748b">WebRTC · SIP is a backend bridge leg</div>
+    <div><strong>user-bridge-x7k</strong><div style="font-size:.75rem;color:#64748b">WebRTC · SIP is a backend bridge leg</div></div>
+    <a href="/crm" style="font-size:.85rem;color:#0ea5e9">Contacts</a>
   </div>
   <div class="content">
     <div class="chat-panel">
@@ -54,10 +63,17 @@
     <div class="right">
       <div class="card ring">
         <h3 style="margin-bottom:.4rem">Incoming</h3>
-        <div><b>+1 555 0100</b></div>
-        <div style="font-size:.8rem;color:#64748b;margin-bottom:.5rem">Bridge · ringing UI + cell</div>
+        <div><b>Jane Doe</b></div>
+        <div style="font-size:.8rem;color:#64748b">+1 555 0100 · matched contact</div>
+        <div style="font-size:.8rem;color:#64748b;margin:.4rem 0">Bridge · ringing UI + cell</div>
         <button class="action-btn accept">Answer</button>
         <button class="action-btn decline">Decline</button>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">Contact</h3>
+        <div class="contact"><b>Jane Doe</b><br><small>+1 555 0100 · jane@example.com</small></div>
+        <div style="font-size:.8rem;color:#64748b;margin-top:.4rem">Last note: Asked about billing on 12/1.</div>
+        <button class="action-btn" style="margin-top:.5rem">Edit</button>
       </div>
       <div class="card">
         <h3 style="margin-bottom:.5rem">Call Actions</h3>
