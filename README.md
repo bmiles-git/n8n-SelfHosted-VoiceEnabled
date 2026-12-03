@@ -67,7 +67,11 @@ flowchart LR
 - Full n8n automation environment (with SearXNG for Assistant)
 - Caddy reverse proxy + TLS
 - Grafana + Prometheus monitoring
-- **Built-in agent dashboard** at the voice host root (create links, get direct link, presence, contact search)
+- **Built-in agent dashboard** at the voice host root
+  - Per-room chat history (text, URLs, files)
+  - Inbound call card
+  - BLF-style room status (including dedicated hold room)
+  - Dial pad for outbound SIP
 - WebRTC click-to-call links (short-lived, named, or direct `/me/link`)
 - Inbound & outbound SIP
 - Minimal CRM (contacts, calls, notes, email summaries)
@@ -96,7 +100,7 @@ Then open:
 
 ## Agent Dashboard
 
-See [docs/DASHBOARD.md](docs/DASHBOARD.md) for a description and sample layout of the built-in web page.
+See [docs/DASHBOARD.md](docs/DASHBOARD.md) for the live features and the static sample.
 
 ## Backup & Restore
 
@@ -117,7 +121,7 @@ Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 ## Docs
 
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
-- [docs/DASHBOARD.md](docs/DASHBOARD.md) — agent web page sample
+- [docs/DASHBOARD.md](docs/DASHBOARD.md) — agent web page
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
 - [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
 - [docs/BACKUP.md](docs/BACKUP.md) — full backup & restore
