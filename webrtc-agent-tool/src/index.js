@@ -60,7 +60,15 @@ function pushChat(room, entry) {
   if (list.length > 100) list.shift();
 }
 
-app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString(), n8n_channels: N8N_CHANNELS }));
+async function upsertChannel(name, type = 'room') {
+  await pool.query(
+    `INSERT INTO channels (name, type, last_seen) VALUES ($1, $2, now())
+     ON CONFLICT (name) DO UPDATE SET last_seen = now()`,
+    [name, type]
+  );
+}
+
+app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 app.get('/hold.mp3', (req, res) => fs.existsSync(HOLD_FILE) ? res.sendFile(HOLD_FILE) : res.status(404).send('No hold music'));
 
 app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
@@ -99,7 +107,20 @@ app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
 
 app.get('/inbound', auth, (req, res) => res.json(inboundEvents.slice(-5)));
 
-app.get('/channels', auth, (req, res) => res.json(N8N_CHANNELS));
+app.get('/channels', auth, async (req, res) => {
+  const { rows } = await pool.query('SELECT name, type, pinned FROM channels ORDER BY name');
+  res.json(rows);
+});
+
+app.post('/channels/:name/pin', auth, async (req, res) => {
+  await pool.query('UPDATE channels SET pinned = true WHERE name = $1', [req.params.name]);
+  res.json({ ok: true });
+});
+
+app.post('/channels/:name/unpin', auth, async (req, res) => {
+  await pool.query('UPDATE channels SET pinned = false WHERE name = $1', [req.params.name]);
+  res.json({ ok: true });
+});
 
 app.post('/transfer', auth, async (req, res) => {
   const { fromRoom, toChannel, participant } = req.body;
@@ -134,10 +155,7 @@ app.get('/', (req, res) => {
   .room { padding:.65rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; }
   .room:hover, .room.active { background:#1e293b; }
   .room .dot { width:8px; height:8px; border-radius:50%; }
-  .dot.idle { background:#64748b; }
-  .dot.busy { background:#ef4444; }
-  .dot.hold { background:#f59e0b; }
-  .dot.n8n { background:#3b82f6; }
+  .dot.idle { background:#64748b; } .dot.busy { background:#ef4444; } .dot.hold { background:#f59e0b; } .dot.n8n { background:#3b82f6; }
   .room .info { flex:1; }
   .room .name { font-size:.85rem; }
   .room .meta { font-size:.7rem; color:#94a3b8; }
@@ -166,6 +184,7 @@ app.get('/', (req, res) => {
   .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
   #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
+  select { width:100%; padding:.4rem; margin-bottom:.4rem; }
 </style>
 </head>
 <body>
@@ -200,8 +219,10 @@ app.get('/', (req, res) => {
         <div id="inboundBody"></div>
       </div>
       <div class="card">
-        <h3 style="margin-bottom:.5rem">n8n Channels</h3>
-        <div id="channelList"></div>
+        <h3 style="margin-bottom:.5rem">Channels</h3>
+        <select id="channelSelect"></select>
+        <button onclick="pinSelected()" style="width:100%;margin-bottom:.5rem">Pin to my list</button>
+        <div id="pinnedList"></div>
       </div>
       <div class="card">
         <h3 style="margin-bottom:.6rem">Dial Pad</h3>
@@ -220,7 +241,7 @@ app.get('/', (req, res) => {
 <script>
 let apiKey = localStorage.getItem('voiceApiKey') || '';
 let currentRoom = '';
-const N8N = ${JSON.stringify(N8N_CHANNELS)};
+let allChannels = [];
 document.getElementById('apiKeyInput').value = apiKey;
 function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); localStorage.setItem('voiceApiKey', apiKey); status('Key saved'); }
 function getHeaders() { return apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
@@ -252,6 +273,23 @@ async function transferTo(channel) {
     status(data.ok ? 'Sent to ' + channel : (data.error || 'Transfer failed'));
   } catch { status('Transfer failed'); }
 }
+async function loadChannels() {
+  try {
+    const r = await fetch('/channels', { headers: getHeaders() });
+    allChannels = await r.json();
+    const sel = document.getElementById('channelSelect');
+    sel.innerHTML = allChannels.map(c => '<option value="'+c.name+'">' + c.name + (c.pinned ? ' ★' : '') + '</option>').join('');
+    document.getElementById('pinnedList').innerHTML = allChannels.filter(c => c.pinned).map(c =>
+      '<button class="channel-btn" onclick="transferTo(\''+c.name+'\')">→ '+c.name+'</button>'
+    ).join('') || '<div style="font-size:.8rem;color:#64748b">No pinned channels</div>';
+  } catch {}
+}
+async function pinSelected() {
+  const name = document.getElementById('channelSelect').value;
+  if (!name) return;
+  await fetch('/channels/' + encodeURIComponent(name) + '/pin', { method: 'POST', headers: getHeaders() });
+  loadChannels();
+}
 async function refreshRooms() {
   try {
     const r = await fetch('/presence', { headers: getHeaders() });
@@ -259,7 +297,7 @@ async function refreshRooms() {
     document.getElementById('roomList').innerHTML = (rooms || []).map(rm => {
       let cls = 'idle';
       if (rm.room === '${HOLD_ROOM}') cls = 'hold';
-      else if (N8N.includes(rm.room)) cls = 'n8n';
+      else if (allChannels.find(c => c.name === rm.room && c.pinned)) cls = 'n8n';
       else if (rm.participants > 0) cls = 'busy';
       return '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
         '<div class="dot ' + cls + '"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>';
@@ -302,10 +340,7 @@ async function uploadFile() {
   try {
     const r = await fetch('/chat/upload', { method: 'POST', headers: apiKey ? { 'x-api-key': apiKey } : {}, body: fd });
     const data = await r.json();
-    if (data.ok) {
-      document.getElementById('chatArea').innerHTML += renderMsg({ from: 'You', url: data.url, filename: data.filename });
-      status('File shared');
-    }
+    if (data.ok) document.getElementById('chatArea').innerHTML += renderMsg({ from: 'You', url: data.url, filename: data.filename });
   } catch {}
   document.getElementById('fileInput').value = '';
 }
@@ -320,20 +355,14 @@ async function checkInbound() {
       document.getElementById('inboundCard').className = 'card inbound' + (fromN8n ? ' from-n8n' : '');
       document.getElementById('inboundTitle').textContent = fromN8n ? 'From n8n' : 'Incoming';
       document.getElementById('inboundBody').innerHTML = '<div><b>' + (latest.participant || 'Caller') + '</b></div><div style="font-size:.8rem;color:#64748b">' + latest.room + '</div>';
-    } else {
-      document.getElementById('inboundCard').style.display = 'none';
-    }
+    } else document.getElementById('inboundCard').style.display = 'none';
   } catch {}
 }
-function renderChannels() {
-  document.getElementById('channelList').innerHTML = N8N.map(c =>
-    '<button class="channel-btn" onclick="transferTo(\'' + c + '\')">→ ' + c + '</button>'
-  ).join('') || '<div style="font-size:.8rem;color:#64748b">No channels configured</div>';
-}
-renderChannels();
+loadChannels();
 refreshRooms();
 setInterval(refreshRooms, 10000);
 setInterval(checkInbound, 4000);
+setInterval(loadChannels, 15000);
 </script>
 </body></html>`);
 });
@@ -344,14 +373,10 @@ app.post('/livekit/webhook', async (req, res) => {
     const room = event.room?.name;
     const identity = event.participant?.identity;
     if (room) {
+      await upsertChannel(room).catch(() => {});
       await postWebhook(room, event.event, { participant: identity });
       if (event.event === 'participant_joined') {
-        inboundEvents.push({
-          room,
-          participant: identity,
-          fromN8n: isAgentIdentity(identity),
-          ts: new Date().toISOString()
-        });
+        inboundEvents.push({ room, participant: identity, fromN8n: isAgentIdentity(identity), ts: new Date().toISOString() });
         if (inboundEvents.length > 20) inboundEvents.shift();
       }
     }
@@ -362,6 +387,7 @@ app.post('/livekit/webhook', async (req, res) => {
 app.post('/links', auth, async (req, res) => {
   const room = req.body.room || `call-${uuid().slice(0, 8)}`;
   await ensureRoom(room);
+  await upsertChannel(room).catch(() => {});
   if (req.body.webhook) webhooks.set(room, req.body.webhook);
   const token = await createToken(room, req.body.identity || 'user', req.body.metadata || {});
   res.json({ room, url: `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}` });
@@ -390,16 +416,17 @@ app.post('/calls/outbound', auth, async (req, res) => {
 app.get('/presence', auth, async (req, res) => {
   try {
     const rooms = await roomService.listRooms();
-    const summary = await Promise.all(rooms.map(async r => ({
-      room: r.name,
-      participants: (await roomService.listParticipants(r.name)).length
-    })));
+    const summary = await Promise.all(rooms.map(async r => {
+      await upsertChannel(r.name).catch(() => {});
+      return { room: r.name, participants: (await roomService.listParticipants(r.name)).length };
+    }));
     const known = new Set(summary.map(s => s.room));
     if (!known.has(HOLD_ROOM)) summary.push({ room: HOLD_ROOM, participants: 0 });
-    N8N_CHANNELS.forEach(c => { if (!known.has(c)) summary.push({ room: c, participants: 0 }); });
+    const pinned = await pool.query('SELECT name FROM channels WHERE pinned = true');
+    pinned.rows.forEach(p => { if (!known.has(p.name)) summary.push({ room: p.name, participants: 0 }); });
     res.json(summary);
   } catch {
-    res.json([{ room: HOLD_ROOM, participants: 0 }, ...N8N_CHANNELS.map(c => ({ room: c, participants: 0 }))]);
+    res.json([{ room: HOLD_ROOM, participants: 0 }]);
   }
 });
 
@@ -436,10 +463,17 @@ try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { status.
 </script></body></html>`);
 });
 
-init().then(() => {
-  ensureRoom(HOLD_ROOM).catch(() => {});
-  N8N_CHANNELS.forEach(c => ensureRoom(c).catch(() => {}));
-  app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT, n8n_channels: N8N_CHANNELS })));
+init().then(async () => {
+  await ensureRoom(HOLD_ROOM).catch(() => {});
+  for (const c of N8N_CHANNELS) {
+    await ensureRoom(c).catch(() => {});
+    await pool.query(
+      `INSERT INTO channels (name, type, pinned) VALUES ($1, 'n8n', true)
+       ON CONFLICT (name) DO UPDATE SET pinned = true`,
+      [c]
+    ).catch(() => {});
+  }
+  app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT })));
 }).catch(err => {
   console.error(JSON.stringify({ level: 'error', event: 'startup_failed', error: err.message }));
   process.exit(1);
