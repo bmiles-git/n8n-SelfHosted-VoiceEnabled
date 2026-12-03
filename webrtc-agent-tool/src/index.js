@@ -40,6 +40,104 @@ async function postWebhook(room, event, data = {}) {
   }
 }
 
+// ---------- Simple Agent Dashboard UI ----------
+app.get('/', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Voice Agent Tool</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f7fa; }
+    header { background: #1e293b; color: white; padding: 1rem 2rem; }
+    nav a { color: #93c5fd; margin-right: 1.5rem; text-decoration: none; }
+    main { padding: 2rem; max-width: 1100px; margin: 0 auto; }
+    .card { background: white; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+    button, input { padding: .5rem 1rem; margin: .25rem; }
+    #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h2 style="margin:0">Voice Agent Tool</h2>
+    <nav>
+      <a href="#links">Create Link</a>
+      <a href="#me">My Direct Link</a>
+      <a href="#presence">Presence</a>
+      <a href="#contacts">Contacts</a>
+      <a href="/join">Join Page</a>
+    </nav>
+  </header>
+  <main>
+    <div class="card" id="links">
+      <h3>Create Click-to-Call Link</h3>
+      <input id="room" placeholder="Room name (optional)">
+      <input id="webhook" placeholder="Webhook URL (optional)">
+      <button onclick="createLink()">Generate Link</button>
+    </div>
+
+    <div class="card" id="me">
+      <h3>My Direct / Queue Link</h3>
+      <button onclick="getMyLink()">Get Personal Link</button>
+    </div>
+
+    <div class="card" id="presence">
+      <h3>Presence</h3>
+      <button onclick="getPresence()">Refresh Presence</button>
+    </div>
+
+    <div class="card" id="contacts">
+      <h3>Contacts</h3>
+      <input id="searchPhone" placeholder="Search by phone">
+      <button onclick="searchContacts()">Search</button>
+      <div id="contactList"></div>
+    </div>
+
+    <div class="card">
+      <h3>Output</h3>
+      <div id="output">Ready.</div>
+    </div>
+  </main>
+<script>
+const apiKey = new URLSearchParams(location.search).get('api_key') || '';
+const headers = apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+
+function log(obj) {
+  document.getElementById('output').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+}
+
+async function createLink() {
+  const body = {
+    room: document.getElementById('room').value || undefined,
+    webhook: document.getElementById('webhook').value || undefined
+  };
+  const r = await fetch('/links', { method: 'POST', headers, body: JSON.stringify(body) });
+  log(await r.json());
+}
+
+async function getMyLink() {
+  const r = await fetch('/me/link', { headers });
+  log(await r.json());
+}
+
+async function getPresence() {
+  const r = await fetch('/presence', { headers });
+  log(await r.json());
+}
+
+async function searchContacts() {
+  const phone = document.getElementById('searchPhone').value;
+  const r = await fetch('/contacts?phone=' + encodeURIComponent(phone), { headers });
+  const data = await r.json();
+  log(data);
+  document.getElementById('contactList').innerHTML = data.map(c =>
+    '<div><b>' + (c.name || 'Unknown') + '</b> — ' + (c.phones || []).join(', ') + '</div>'
+  ).join('') || 'No contacts';
+}
+</script>
+</body></html>`);
+});
+
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 // LiveKit webhook receiver
@@ -140,7 +238,7 @@ app.get('/presence', auth, async (req, res) => {
   }
 });
 
-// CRM endpoints (unchanged)
+// CRM
 app.get('/contacts', auth, async (req, res) => {
   const { phone, email } = req.query;
   let q = 'SELECT * FROM contacts WHERE 1=1';
@@ -210,9 +308,8 @@ try {
 </body></html>`);
 });
 
-// Simple hold audio placeholder
 app.get('/hold.mp3', (req, res) => {
-  res.status(204).end(); // replace with real file later
+  res.status(204).end();
 });
 
 init().then(() => {
