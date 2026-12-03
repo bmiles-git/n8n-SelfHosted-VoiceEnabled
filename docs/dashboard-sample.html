@@ -1,55 +1,73 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Voice Agent Tool (Sample)</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f7fa; }
-    header { background: #1e293b; color: white; padding: 1rem 2rem; }
-    nav a { color: #93c5fd; margin-right: 1.5rem; text-decoration: none; }
-    main { padding: 2rem; max-width: 1100px; margin: 0 auto; }
-    .card { background: white; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    button, input { padding: .5rem 1rem; margin: .25rem; }
-    #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
-    .key-row { display: flex; gap: .5rem; align-items: center; }
-    .other-links a { color: #93c5fd; margin-right: 1rem; }
-    .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; max-width: 240px; margin: 1rem 0; }
-    .dialpad button { font-size: 1.2rem; padding: .8rem; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice — Agent Sample</title>
+<style>
+  :root { --sidebar:#1e2937; --accent:#0ea5e9; --bg:#f1f5f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); height:100vh; display:flex; flex-direction:column; }
+  header { background:#0f172a; color:white; padding:.7rem 1.2rem; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:1.1rem; }
+  .layout { flex:1; display:flex; }
+  .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; }
+  .sidebar h3 { margin:1rem; font-size:.7rem; text-transform:uppercase; color:#94a3b8; }
+  .room { padding:.7rem 1rem; cursor:pointer; }
+  .room.active { background:#334155; border-left:3px solid var(--accent); }
+  .main { flex:1; display:flex; flex-direction:column; }
+  .context { background:white; padding:1rem 1.5rem; border-bottom:1px solid #e2e8f0; }
+  .chat { flex:1; padding:1.5rem; }
+  .bubble { display:inline-block; padding:.5rem .8rem; border-radius:12px; background:#e2e8f0; margin-bottom:.5rem; }
+  .me { text-align:right; }
+  .me .bubble { background:var(--accent); color:white; }
+  .popup { position:fixed; top:80px; right:30px; width:320px; background:white; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.15); padding:1.2rem; border:1px solid #e2e8f0; }
+  .popup h3 { margin:0 0 .5rem; }
+  .dialer { position:fixed; bottom:20px; right:20px; background:white; border-radius:16px; padding:1rem; box-shadow:0 8px 24px rgba(0,0,0,.12); width:240px; }
+  .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.3rem; margin:.5rem 0; }
+  .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:6px; }
+</style>
 </head>
 <body>
-  <header>
-    <h2 style="margin:0">Voice Agent Tool</h2>
-    <nav>
-      <a href="#dial">Dial</a>
-      <a href="#links">Create Link</a>
-      <a href="#me">My Direct Link</a>
-      <a href="#presence">Presence</a>
-      <a href="#contacts">Contacts</a>
-    </nav>
-    <div class="other-links" style="margin-top:.5rem;font-size:.9rem">
-      Other interfaces: 
-      <a href="#">n8n</a> | <a href="#">Grafana</a> | <a href="#">SearXNG</a>
+<header>
+  <h1>Voice</h1>
+  <div style="font-size:.85rem">n8n · Grafana</div>
+</header>
+<div class="layout">
+  <div class="sidebar">
+    <h3>Active Rooms</h3>
+    <div class="room active"><b>support-queue</b><br><small>2 in room</small></div>
+    <div class="room"><b>sales-line</b><br><small>1 in room</small></div>
+    <div class="room"><b>my-queue</b><br><small>waiting</small></div>
+  </div>
+  <div class="main">
+    <div class="context"><b>support-queue</b> · 2 participants</div>
+    <div class="chat">
+      <div class="bubble">Customer: Can you check my order?</div>
+      <div class="me"><div class="bubble">Sure, one moment.</div></div>
+      <div class="bubble">Customer: Thanks</div>
     </div>
-  </header>
-  <main>
-    <div class="card" id="dial">
-      <h3>Dial Pad (Outbound SIP)</h3>
-      <input placeholder="+15551234567" style="width:100%;max-width:280px;font-size:1.1rem;">
-      <div class="dialpad">
-        <button>1</button><button>2</button><button>3</button>
-        <button>4</button><button>5</button><button>6</button>
-        <button>7</button><button>8</button><button>9</button>
-        <button>*</button><button>0</button><button>#</button>
-      </div>
-      <button style="background:#16a34a;color:white;">Call</button>
-      <button>Clear</button>
-      <button style="background:#dc2626;color:white;">Hang up</button>
-    </div>
-    <div class="card">
-      <h3>Output</h3>
-      <div id="output">Static sample — live page has working dial pad that calls POST /calls/outbound.</div>
-    </div>
-  </main>
+  </div>
+</div>
+
+<div class="popup">
+  <h3>Incoming Call</h3>
+  <div><b>Jane Doe</b></div>
+  <div style="color:#64748b;font-size:.9rem">+1 555-123-4567</div>
+  <div style="margin:.75rem 0;font-size:.85rem">Last note: Asked about invoice #1042 yesterday</div>
+  <button style="background:#16a34a;color:white;border:none;padding:.5rem 1rem;border-radius:6px;margin-right:.5rem">Accept</button>
+  <button style="background:#dc2626;color:white;border:none;padding:.5rem 1rem;border-radius:6px">Decline</button>
+</div>
+
+<div class="dialer">
+  <input placeholder="+1 555…" style="width:100%;padding:.5rem;border:1px solid #e2e8f0;border-radius:6px">
+  <div class="dialpad">
+    <button>1</button><button>2</button><button>3</button>
+    <button>4</button><button>5</button><button>6</button>
+    <button>7</button><button>8</button><button>9</button>
+    <button>*</button><button>0</button><button>#</button>
+  </div>
+  <button style="width:100%;background:#16a34a;color:white;border:none;padding:.6rem;border-radius:6px">Call</button>
+</div>
 </body>
 </html>
