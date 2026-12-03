@@ -1,21 +1,24 @@
 # Agent Dashboard (Landing Page)
 
-The voice host root is the main landing page.
+The voice host root is the main landing page and lightweight agent workspace.
 
 ## Layout
 
 - **Top bar**: “Voice” + links to n8n / Grafana / SearXNG
-- **Left column**: API key, dial pad, Call / Hang-up, quick actions (queue link + new click-to-call)
-- **Right column**: live presence, contact search, collapsible-style debug output
+- **Left column**: API key, dial pad, Call / Hang-up, quick actions
+- **Right column**:
+  - **Selected contact panel** (appears when you click a search result)
+    - Name, phones
+    - Timeline (recent calls + interactions)
+    - Note field + Save (stores as an interaction)
+  - Presence
+  - Contact search (click a result to load the panel)
+  - Debug output
 
-Two-column on desktop, stacks on mobile.
+## How CRM is used on the page
 
-## Features on the page
+1. Search by phone.
+2. Click a contact → detail panel loads with history.
+3. Type a note and click **Save note** → it is stored and the timeline refreshes.
 
-- Dial pad that places outbound SIP calls
-- One-click personal queue link
-- Presence refresh
-- Contact search
-- Debug panel for raw API responses
-
-Open the live page after starting the stack, or see the previous static sample for a rough idea.
+This keeps the page usable for a human agent without needing a separate CRM UI.
