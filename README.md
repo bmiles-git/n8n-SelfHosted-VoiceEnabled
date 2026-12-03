@@ -94,13 +94,17 @@ Then open:
 - **Voice agent dashboard** → `https://$VOICE_HOST:8443`
 - Voice join links → generated from the dashboard
 
+## Agent Dashboard
+
+See [docs/DASHBOARD.md](docs/DASHBOARD.md) for a description and sample layout of the built-in web page.
+
 ## Backup & Restore
 
 See [docs/BACKUP.md](docs/BACKUP.md).
 
 ## Monitoring & Troubleshooting
 
-See [docs/MONITORING.md](docs/MONITORING.md) for health checks, log locations, common issues, and alerting ideas.
+See [docs/MONITORING.md](docs/MONITORING.md).
 
 ## n8n Authentication
 
@@ -113,6 +117,7 @@ Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 ## Docs
 
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
+- [docs/DASHBOARD.md](docs/DASHBOARD.md) — agent web page sample
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
 - [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
 - [docs/BACKUP.md](docs/BACKUP.md) — full backup & restore
