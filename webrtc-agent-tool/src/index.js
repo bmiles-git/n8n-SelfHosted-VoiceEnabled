@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { v4: uuid } = require('uuid');
-const { WebhookReceiver, SipClient } = require('livekit-server-sdk');
+const { WebhookReceiver, SipClient, RoomServiceClient } = require('livekit-server-sdk');
 const { pool, init } = require('./db');
 const { createToken, ensureRoom, roomService } = require('./livekit');
 
@@ -28,6 +28,7 @@ const SEARCH_URL = process.env.SEARCH_HOST ? `https://${process.env.SEARCH_HOST}
 const webhooks = new Map();
 const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const webhookReceiver = new WebhookReceiver(LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
+const roomClient = new RoomServiceClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 
 function auth(req, res, next) {
   if (!API_KEY) return next();
@@ -54,14 +55,32 @@ app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.get('/hold.mp3', (req, res) => {
   if (fs.existsSync(HOLD_FILE)) return res.sendFile(HOLD_FILE);
-  res.status(404).send('No hold music uploaded');
+  res.status(404).send('No hold music');
 });
 
 app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'no file' });
   fs.mkdirSync(path.dirname(HOLD_FILE), { recursive: true });
   fs.renameSync(req.file.path, HOLD_FILE);
-  res.json({ ok: true, message: 'Hold music updated' });
+  res.json({ ok: true });
+});
+
+// Simple chat: send a data message into a room
+app.post('/chat', auth, async (req, res) => {
+  const { room, message, from } = req.body;
+  if (!room || !message) return res.status(400).json({ error: 'room and message required' });
+  try {
+    await roomClient.sendData(room, Buffer.from(JSON.stringify({
+      type: 'chat',
+      from: from || 'dashboard',
+      message,
+      ts: new Date().toISOString()
+    })), 'reliable');
+    await postWebhook(room, 'chat', { from: from || 'dashboard', message });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 // ---------- Landing Page ----------
@@ -79,7 +98,7 @@ app.get('/', (req, res) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice</title>
 <style>
-  :root { --bg:#f8fafc; --card:#fff; --border:#e2e8f0; --accent:#16a34a; --danger:#dc2626; }
+  :root { --bg:#f8fafc; --card:#fff; --border:#e2e8f0; --accent:#16a34a; }
   * { box-sizing:border-box; }
   body { font-family:system-ui,sans-serif; margin:0; background:var(--bg); }
   header { background:#0f172a; color:white; padding:.9rem 1.5rem; display:flex; justify-content:space-between; align-items:center; }
@@ -88,17 +107,15 @@ app.get('/', (req, res) => {
   .container { max-width:1200px; margin:0 auto; padding:1.5rem; display:grid; grid-template-columns:380px 1fr; gap:1.5rem; }
   @media (max-width:900px) { .container { grid-template-columns:1fr; } }
   .card { background:var(--card); border-radius:12px; padding:1.25rem; border:1px solid var(--border); margin-bottom:1rem; }
-  input, button, textarea { font:inherit; }
-  input, textarea { width:100%; padding:.6rem; border:1px solid var(--border); border-radius:8px; margin-bottom:.5rem; }
+  input, button, textarea, select { font:inherit; }
+  input, textarea, select { width:100%; padding:.6rem; border:1px solid var(--border); border-radius:8px; margin-bottom:.5rem; }
   button { padding:.5rem 1rem; border:none; border-radius:8px; cursor:pointer; background:#e2e8f0; }
   button.primary { background:var(--accent); color:white; }
-  button.danger { background:var(--danger); color:white; }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.4rem; margin:.75rem 0; }
   .lines { display:flex; gap:.5rem; flex-wrap:wrap; }
-  .line { width:70px; height:50px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:600; }
-  .line.idle { background:#e2e8f0; }
+  .line { width:70px; height:50px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:600; background:#e2e8f0; }
   .line.busy { background:#fca5a5; }
-  .line.hold { background:#fde68a; }
+  #chatLog { font-size:.85rem; max-height:140px; overflow:auto; background:#f1f5f9; padding:.5rem; border-radius:6px; margin-bottom:.5rem; }
 </style>
 </head>
 <body>
@@ -129,13 +146,19 @@ app.get('/', (req, res) => {
       <h3>Hold Music</h3>
       <input type="file" id="holdFile" accept="audio/*">
       <button onclick="uploadHold()">Upload</button>
-      <div id="holdStatus" style="font-size:.85rem;margin-top:.5rem"></div>
     </div>
   </div>
   <div>
     <div class="card">
-      <h3>Lines (BLF) <button style="float:right;font-size:.8rem" onclick="refreshLines()">Refresh</button></h3>
+      <h3>Lines <button style="float:right;font-size:.8rem" onclick="refreshLines()">Refresh</button></h3>
       <div class="lines" id="lines"></div>
+    </div>
+    <div class="card">
+      <h3>Chat</h3>
+      <select id="chatRoom"><option value="">Select room from presence</option></select>
+      <div id="chatLog"></div>
+      <input id="chatMsg" placeholder="Message..." onkeydown="if(event.key==='Enter')sendChat()">
+      <button class="primary" onclick="sendChat()">Send</button>
     </div>
     <div class="card" id="selectedCard" style="display:none">
       <h3 id="selectedName">Contact</h3>
@@ -150,7 +173,7 @@ app.get('/', (req, res) => {
       <div id="contactList"></div>
     </div>
     <div class="card">
-      <div id="output" style="font-size:.8rem;background:#0f172a;color:#e2e8f0;padding:.5rem;border-radius:6px;max-height:120px;overflow:auto">Ready</div>
+      <div id="output" style="font-size:.8rem;background:#0f172a;color:#e2e8f0;padding:.5rem;border-radius:6px;max-height:100px;overflow:auto">Ready</div>
     </div>
   </div>
 </div>
@@ -159,7 +182,7 @@ let apiKey = localStorage.getItem('voiceApiKey') || '';
 let selectedContactId = null;
 document.getElementById('apiKeyInput').value = apiKey;
 function getHeaders() { const h = {'Content-Type':'application/json'}; if (apiKey) h['x-api-key'] = apiKey; return h; }
-function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); apiKey ? localStorage.setItem('voiceApiKey', apiKey) : localStorage.removeItem('voiceApiKey'); log('Key saved'); }
+function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); apiKey ? localStorage.setItem('voiceApiKey', apiKey) : localStorage.removeItem('voiceApiKey'); }
 function log(o) { document.getElementById('output').textContent = typeof o === 'string' ? o : JSON.stringify(o, null, 2); }
 function dial(d) { document.getElementById('dialNumber').value += d; }
 function clearDial() { document.getElementById('dialNumber').value = ''; }
@@ -171,20 +194,33 @@ async function placeCall() {
 }
 async function uploadHold() {
   const file = document.getElementById('holdFile').files[0];
-  if (!file) return log('Choose a file');
-  const fd = new FormData();
-  fd.append('file', file);
+  if (!file) return;
+  const fd = new FormData(); fd.append('file', file);
   const r = await fetch('/hold/upload', { method:'POST', headers: apiKey ? {'x-api-key':apiKey} : {}, body:fd });
   log(await r.json());
-  document.getElementById('holdStatus').textContent = 'Hold music updated';
 }
 async function refreshLines() {
   const r = await fetch('/presence', { headers:getHeaders() });
   const data = await r.json();
-  const lines = (data || []).slice(0, 8).map((p, i) =>
-    '<div class="line ' + (p.participants > 0 ? 'busy' : 'idle') + '">L' + (i+1) + '</div>'
-  ).join('');
-  document.getElementById('lines').innerHTML = lines || '<div class="line idle">—</div>';
+  document.getElementById('lines').innerHTML = (data||[]).slice(0,8).map((p,i) =>
+    '<div class="line '+(p.participants>0?'busy':'')+'">L'+(i+1)+'</div>'
+  ).join('') || '<div class="line">—</div>';
+  const sel = document.getElementById('chatRoom');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Select room</option>' + (data||[]).map(p => '<option value="'+p.room+'">'+p.room+'</option>').join('');
+  if (current) sel.value = current;
+}
+async function sendChat() {
+  const room = document.getElementById('chatRoom').value;
+  const message = document.getElementById('chatMsg').value.trim();
+  if (!room || !message) return log('Select a room and type a message');
+  const r = await fetch('/chat', { method:'POST', headers:getHeaders(), body:JSON.stringify({ room, message, from: 'dashboard' }) });
+  const data = await r.json();
+  log(data);
+  if (data.ok) {
+    document.getElementById('chatLog').innerHTML += '<div><b>You:</b> '+message+'</div>';
+    document.getElementById('chatMsg').value = '';
+  }
 }
 async function searchContacts() {
   const phone = document.getElementById('searchPhone').value;
@@ -216,7 +252,6 @@ refreshLines();
 </body></html>`);
 });
 
-// ... rest of the endpoints remain the same (webhook, links, outbound, CRM, etc.)
 app.post('/livekit/webhook', async (req, res) => {
   try {
     const event = await webhookReceiver.receive(req.body, req.get('Authorization'));
@@ -230,8 +265,7 @@ app.post('/links', auth, async (req, res) => {
   const room = req.body.room || `call-${uuid().slice(0,8)}`;
   await ensureRoom(room);
   const token = await createToken(room, 'user', {});
-  const url = `${PUBLIC_BASE_URL}/join?room=${room}&token=${token}`;
-  res.json({ room, url });
+  res.json({ room, url: `${PUBLIC_BASE_URL}/join?room=${room}&token=${token}` });
 });
 
 app.get('/me/link', auth, async (req, res) => {
@@ -287,8 +321,6 @@ app.post('/contacts/:id/interactions', auth, async (req, res) => {
   res.json(rows[0]);
 });
 
-app.get('/join', (req, res) => {
-  res.send('<h3>Join page</h3><p>Use the generated link.</p>');
-});
+app.get('/join', (req, res) => res.send('<h3>Join</h3>'));
 
 init().then(() => app.listen(PORT)).catch(console.error);
