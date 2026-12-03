@@ -67,6 +67,7 @@ flowchart LR
 - Full n8n automation environment (with SearXNG for Assistant)
 - Caddy reverse proxy + TLS
 - Grafana + Prometheus monitoring
+- **Built-in agent dashboard** at the voice host root (create links, get direct link, presence, contact search)
 - WebRTC click-to-call links (short-lived, named, or direct `/me/link`)
 - Inbound & outbound SIP
 - Minimal CRM (contacts, calls, notes, email summaries)
@@ -89,7 +90,8 @@ docker compose up -d
 Then open:
 - n8n → `https://$N8N_HOST:8443`
 - Grafana → `https://$GRAFANA_HOST:8443`
-- Voice join links → `https://$VOICE_HOST:8443`
+- **Voice agent dashboard** → `https://$VOICE_HOST:8443` (or `/?api_key=...`)
+- Voice join links → generated from the dashboard
 
 ## Grafana dashboards
 
