@@ -15,6 +15,7 @@ app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 const upload = multer({ dest: path.join(__dirname, '..', 'uploads') });
 const HOLD_FILE = path.join(__dirname, '..', 'hold', 'hold.mp3');
 const HOLD_ROOM = process.env.HOLD_ROOM || 'hold';
+const N8N_CHANNELS = (process.env.N8N_CHANNELS || 'support,sales').split(',').map(s => s.trim()).filter(Boolean);
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || 'http://localhost:3000';
@@ -27,8 +28,8 @@ const N8N_URL = process.env.N8N_HOST ? `https://${process.env.N8N_HOST}:${CADDY_
 const GRAFANA_URL = process.env.GRAFANA_HOST ? `https://${process.env.GRAFANA_HOST}:${CADDY_PORT}` : '';
 
 const webhooks = new Map();
-const chatHistory = new Map(); // room -> [{from, message, url, ts}]
-const inboundEvents = [];     // recent participant_joined for UI
+const chatHistory = new Map();
+const inboundEvents = [];
 const sipClient = new SipClient(LIVEKIT_HOST, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const webhookReceiver = new WebhookReceiver(LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
 const roomClient = new RoomServiceClient(LIVEKIT_HOST.replace(/^ws/, 'http'), LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
@@ -38,6 +39,10 @@ function auth(req, res, next) {
   const key = req.headers['x-api-key'] || req.query.api_key;
   if (key !== API_KEY) return res.status(401).json({ error: 'unauthorized' });
   next();
+}
+
+function isAgentIdentity(id) {
+  return id && (id.startsWith('agent-') || id.startsWith('workflow-'));
 }
 
 async function postWebhook(room, event, data = {}) {
@@ -55,11 +60,7 @@ function pushChat(room, entry) {
   if (list.length > 100) list.shift();
 }
 
-function linkify(text) {
-  return (text || '').replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank">$1</a>');
-}
-
-app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString(), n8n_channels: N8N_CHANNELS }));
 app.get('/hold.mp3', (req, res) => fs.existsSync(HOLD_FILE) ? res.sendFile(HOLD_FILE) : res.status(404).send('No hold music'));
 
 app.post('/hold/upload', auth, upload.single('file'), (req, res) => {
@@ -81,9 +82,7 @@ app.post('/chat', auth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.get('/chat/:room', auth, (req, res) => {
-  res.json(chatHistory.get(req.params.room) || []);
-});
+app.get('/chat/:room', auth, (req, res) => res.json(chatHistory.get(req.params.room) || []));
 
 app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
   const { room, from } = req.body;
@@ -98,8 +97,21 @@ app.post('/chat/upload', auth, upload.single('file'), async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.get('/inbound', auth, (req, res) => {
-  res.json(inboundEvents.slice(-5));
+app.get('/inbound', auth, (req, res) => res.json(inboundEvents.slice(-5)));
+
+app.get('/channels', auth, (req, res) => res.json(N8N_CHANNELS));
+
+app.post('/transfer', auth, async (req, res) => {
+  const { fromRoom, toChannel, participant } = req.body;
+  if (!fromRoom || !toChannel) return res.status(400).json({ error: 'fromRoom and toChannel required' });
+  await ensureRoom(toChannel);
+  const payload = { type: 'transfer', from: fromRoom, to: toChannel, participant: participant || null, ts: new Date().toISOString() };
+  try {
+    await roomClient.sendData(toChannel, Buffer.from(JSON.stringify(payload)), 'reliable');
+    await postWebhook(toChannel, 'transfer', payload);
+    await postWebhook(fromRoom, 'transfer', payload);
+    res.json({ ok: true, payload });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/', (req, res) => {
@@ -111,7 +123,7 @@ app.get('/', (req, res) => {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice — Agent Softphone</title>
 <style>
-  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; --red:#dc2626; }
+  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; }
   .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
@@ -125,6 +137,7 @@ app.get('/', (req, res) => {
   .dot.idle { background:#64748b; }
   .dot.busy { background:#ef4444; }
   .dot.hold { background:#f59e0b; }
+  .dot.n8n { background:#3b82f6; }
   .room .info { flex:1; }
   .room .name { font-size:.85rem; }
   .room .meta { font-size:.7rem; color:#94a3b8; }
@@ -137,7 +150,6 @@ app.get('/', (req, res) => {
   .messages { flex:1; overflow:auto; padding:1rem; }
   .msg { margin-bottom:.8rem; }
   .msg .text { display:inline-block; background:#f1f5f9; padding:.5rem .8rem; border-radius:12px; }
-  .msg .text a { color:#0284c7; }
   .msg.me { text-align:right; }
   .msg.me .text { background:#e0f2fe; }
   .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; align-items:center; }
@@ -146,9 +158,11 @@ app.get('/', (req, res) => {
   .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
   .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
   .inbound { border-left:4px solid var(--accent); }
+  .from-n8n { border-left-color:#3b82f6; }
   .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
   .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
   .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
+  .channel-btn { width:100%; text-align:left; margin-bottom:.3rem; padding:.4rem .6rem; border:1px solid var(--border); background:#f8fafc; border-radius:6px; cursor:pointer; }
   .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
   #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
@@ -182,8 +196,12 @@ app.get('/', (req, res) => {
     </div>
     <div class="right">
       <div class="card inbound" id="inboundCard" style="display:none">
-        <h3 style="margin-bottom:.4rem">Incoming</h3>
+        <h3 id="inboundTitle" style="margin-bottom:.4rem">Incoming</h3>
         <div id="inboundBody"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:.5rem">n8n Channels</h3>
+        <div id="channelList"></div>
       </div>
       <div class="card">
         <h3 style="margin-bottom:.6rem">Dial Pad</h3>
@@ -202,6 +220,7 @@ app.get('/', (req, res) => {
 <script>
 let apiKey = localStorage.getItem('voiceApiKey') || '';
 let currentRoom = '';
+const N8N = ${JSON.stringify(N8N_CHANNELS)};
 document.getElementById('apiKeyInput').value = apiKey;
 function saveKey() { apiKey = document.getElementById('apiKeyInput').value.trim(); localStorage.setItem('voiceApiKey', apiKey); status('Key saved'); }
 function getHeaders() { return apiKey ? { 'x-api-key': apiKey, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }; }
@@ -224,6 +243,15 @@ async function placeCall() {
     if (!data.error) document.getElementById('dialNumber').value = '';
   } catch { status('Call failed'); }
 }
+async function transferTo(channel) {
+  if (!currentRoom) return status('Select a room first');
+  status('Transferring to ' + channel);
+  try {
+    const r = await fetch('/transfer', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ fromRoom: currentRoom, toChannel: channel }) });
+    const data = await r.json();
+    status(data.ok ? 'Sent to ' + channel : (data.error || 'Transfer failed'));
+  } catch { status('Transfer failed'); }
+}
 async function refreshRooms() {
   try {
     const r = await fetch('/presence', { headers: getHeaders() });
@@ -231,6 +259,7 @@ async function refreshRooms() {
     document.getElementById('roomList').innerHTML = (rooms || []).map(rm => {
       let cls = 'idle';
       if (rm.room === '${HOLD_ROOM}') cls = 'hold';
+      else if (N8N.includes(rm.room)) cls = 'n8n';
       else if (rm.participants > 0) cls = 'busy';
       return '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
         '<div class="dot ' + cls + '"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>';
@@ -266,7 +295,6 @@ async function uploadFile() {
   if (!currentRoom) return status('Select a room first');
   const file = document.getElementById('fileInput').files[0];
   if (!file) return;
-  status('Uploading...');
   const fd = new FormData();
   fd.append('file', file);
   fd.append('room', currentRoom);
@@ -277,8 +305,8 @@ async function uploadFile() {
     if (data.ok) {
       document.getElementById('chatArea').innerHTML += renderMsg({ from: 'You', url: data.url, filename: data.filename });
       status('File shared');
-    } else status(data.error || 'Upload failed');
-  } catch { status('Upload failed'); }
+    }
+  } catch {}
   document.getElementById('fileInput').value = '';
 }
 async function checkInbound() {
@@ -287,13 +315,22 @@ async function checkInbound() {
     const events = await r.json();
     const latest = events[events.length - 1];
     if (latest && Date.now() - new Date(latest.ts).getTime() < 30000) {
+      const fromN8n = latest.fromN8n;
       document.getElementById('inboundCard').style.display = 'block';
+      document.getElementById('inboundCard').className = 'card inbound' + (fromN8n ? ' from-n8n' : '');
+      document.getElementById('inboundTitle').textContent = fromN8n ? 'From n8n' : 'Incoming';
       document.getElementById('inboundBody').innerHTML = '<div><b>' + (latest.participant || 'Caller') + '</b></div><div style="font-size:.8rem;color:#64748b">' + latest.room + '</div>';
     } else {
       document.getElementById('inboundCard').style.display = 'none';
     }
   } catch {}
 }
+function renderChannels() {
+  document.getElementById('channelList').innerHTML = N8N.map(c =>
+    '<button class="channel-btn" onclick="transferTo(\'' + c + '\')">→ ' + c + '</button>'
+  ).join('') || '<div style="font-size:.8rem;color:#64748b">No channels configured</div>';
+}
+renderChannels();
 refreshRooms();
 setInterval(refreshRooms, 10000);
 setInterval(checkInbound, 4000);
@@ -305,10 +342,16 @@ app.post('/livekit/webhook', async (req, res) => {
   try {
     const event = await webhookReceiver.receive(req.body, req.get('Authorization'));
     const room = event.room?.name;
+    const identity = event.participant?.identity;
     if (room) {
-      await postWebhook(room, event.event, { participant: event.participant?.identity });
+      await postWebhook(room, event.event, { participant: identity });
       if (event.event === 'participant_joined') {
-        inboundEvents.push({ room, participant: event.participant?.identity, ts: new Date().toISOString() });
+        inboundEvents.push({
+          room,
+          participant: identity,
+          fromN8n: isAgentIdentity(identity),
+          ts: new Date().toISOString()
+        });
         if (inboundEvents.length > 20) inboundEvents.shift();
       }
     }
@@ -351,10 +394,13 @@ app.get('/presence', auth, async (req, res) => {
       room: r.name,
       participants: (await roomService.listParticipants(r.name)).length
     })));
-    // Always include hold room
-    if (!summary.find(s => s.room === HOLD_ROOM)) summary.push({ room: HOLD_ROOM, participants: 0 });
+    const known = new Set(summary.map(s => s.room));
+    if (!known.has(HOLD_ROOM)) summary.push({ room: HOLD_ROOM, participants: 0 });
+    N8N_CHANNELS.forEach(c => { if (!known.has(c)) summary.push({ room: c, participants: 0 }); });
     res.json(summary);
-  } catch { res.json([{ room: HOLD_ROOM, participants: 0 }]); }
+  } catch {
+    res.json([{ room: HOLD_ROOM, participants: 0 }, ...N8N_CHANNELS.map(c => ({ room: c, participants: 0 }))]);
+  }
 });
 
 app.get('/contacts', auth, async (req, res) => {
@@ -392,7 +438,8 @@ try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { status.
 
 init().then(() => {
   ensureRoom(HOLD_ROOM).catch(() => {});
-  app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT })));
+  N8N_CHANNELS.forEach(c => ensureRoom(c).catch(() => {}));
+  app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT, n8n_channels: N8N_CHANNELS })));
 }).catch(err => {
   console.error(JSON.stringify({ level: 'error', event: 'startup_failed', error: err.message }));
   process.exit(1);
