@@ -432,14 +432,33 @@ async function uploadFile() {
   } catch {}
   document.getElementById('fileInput').value = '';
 }
+async function lookupContact(phone) {
+  if (!phone) return null;
+  try {
+    const r = await fetch('/contacts?q=' + encodeURIComponent(phone), { headers: getHeaders() });
+    const rows = await r.json();
+    return rows[0] || null;
+  } catch { return null; }
+}
 async function checkInbound() {
   try {
     const r = await fetch('/inbound', { headers: getHeaders() });
     const events = await r.json();
     const latest = events[events.length - 1];
     if (latest && Date.now() - new Date(latest.ts).getTime() < 30000) {
+      const c = await lookupContact(latest.participant);
+      const name = c ? c.name : (latest.participant || 'Caller');
+      const phone = c && c.phones && c.phones[0] ? c.phones[0] : (latest.participant || '');
+      const email = c && c.emails && c.emails[0] ? c.emails[0] : '';
+      const company = c && c.company ? c.company : '';
+      const address = c && c.address ? c.address : '';
       document.getElementById('inboundCard').style.display = 'block';
-      document.getElementById('inboundBody').innerHTML = '<div><b>' + (latest.participant || 'Caller') + '</b></div><div style="font-size:.8rem;color:#64748b">' + latest.room + '</div>';
+      document.getElementById('inboundBody').innerHTML =
+        '<div><b>' + name + '</b>' + (company ? ' · ' + company : '') + '</div>' +
+        '<div style="font-size:.8rem;color:#64748b">' + phone + '</div>' +
+        (email ? '<div style="font-size:.8rem">' + email + '</div>' : '') +
+        (address ? '<div style="font-size:.8rem;color:#64748b">' + address + '</div>' : '') +
+        '<div style="font-size:.75rem;color:#64748b;margin-top:.3rem">' + latest.room + '</div>';
     } else document.getElementById('inboundCard').style.display = 'none';
   } catch {}
 }
