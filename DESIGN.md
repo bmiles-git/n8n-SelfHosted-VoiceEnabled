@@ -1,6 +1,8 @@
 # Design Overview
 
-Single-host Docker stack that gives AI agents (primarily n8n) WebRTC click-to-call links and SIP phone calls, plus a minimal CRM they can query.
+Single-host Docker stack that gives AI agents (primarily n8n) **and users** WebRTC click-to-call links and SIP phone calls, plus a minimal CRM they can query.
+
+Links can be short-lived (orchestrated by an agent) or named/persistent (including a direct personal queue link that can bypass n8n).
 
 ## How the pieces talk
 
@@ -46,8 +48,8 @@ Host networking is used for LiveKit, Coturn, and livekit-sip so media ports work
 ## Key flows
 
 1. **Create click-to-call link** (short-lived or named)  
-   n8n → `POST /links` (optional `room` name + metadata) → agent-tool creates/joins LiveKit room + token → returns URL  
-   User opens URL → browser joins room → webhook to n8n
+   n8n or user → `POST /links` (optional `room` name + metadata) → agent-tool creates/joins LiveKit room + token → returns URL  
+   Caller opens URL → browser joins room → optional webhook to n8n
 
 2. **Direct / persistent room link** (agent queue style)  
    `GET /me/link` or `POST /links` with a fixed room name → always returns a link to your waiting room  
