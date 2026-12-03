@@ -1,0 +1,24 @@
+{
+  "title": "Basic Voice Stack Alerts",
+  "rules": [
+    {
+      "name": "Backup older than 26h",
+      "condition": "time() - backup_last_success_timestamp > 93600",
+      "for": "5m",
+      "annotations": { "summary": "No successful backup in over 26 hours" }
+    },
+    {
+      "name": "Disk usage high",
+      "condition": "100 - (node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"} * 100) > 85",
+      "for": "10m",
+      "annotations": { "summary": "Root disk usage above 85%" }
+    },
+    {
+      "name": "Agent tool down",
+      "condition": "absent(up{job=\"webrtc-agent-tool\"})",
+      "for": "2m",
+      "annotations": { "summary": "webrtc-agent-tool metrics missing" }
+    }
+  ],
+  "note": "These are example alert expressions. Import or recreate them in Grafana Alerting and point at your Prometheus datasource. Adjust job labels to match your scrape config."
+}
