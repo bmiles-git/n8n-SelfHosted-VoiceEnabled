@@ -1,8 +1,15 @@
 # n8n-SelfHosted-VoiceEnabled
 
-**Self-contained** single-host Docker stack: n8n + Caddy + SearXNG + Postgres + Grafana + monitoring **plus** lightweight WebRTC/SIP voice for AI agents.
+**Self-contained** single-host Docker stack: n8n + Caddy + SearXNG + Postgres + Grafana + monitoring **plus** lightweight voice for AI agents.
 
 Designed for home users and small businesses.
+
+## Model
+
+- **User side is always WebRTC.** One dashboard, one set of controls.
+- **SIP is backend only.** Used when the other end is a real phone number.
+- **Bridge room** is the first hop for inbound and for PSTN outbound. It rings the UI (and optionally a cell), then the user joins via WebRTC.
+- Multiple call paths per user so one call does not block the next.
 
 ## Overall Architecture
 
@@ -38,47 +45,50 @@ flowchart LR
 
 ## Key Flows
 
-### Orchestrated click-to-call
+### Bridge inbound
 ```mermaid
 sequenceDiagram
-  participant Agent as n8n / Agent
+  participant Phone as SIP / Phone
   participant Tool as agent-tool
-  participant Caller as Browser
-  participant LK as LiveKit
-  Agent->>Tool: POST /links (webhook)
-  Tool->>LK: create room + token
-  Tool-->>Agent: click-to-call URL
-  Caller->>LK: join via URL
-  LK->>Tool: webhook (joined)
-  Tool->>Agent: forward event
-  Agent->>Tool: CRM lookup / notes / route
+  participant UI as Dashboard
+  Phone->>Tool: inbound
+  Tool->>Tool: create bridge room
+  Tool->>UI: ring
+  Tool->>Phone: optional cell ring
+  UI->>Tool: answer
+  UI->>Tool: join bridge via WebRTC
 ```
 
-### Direct personal queue
+### PSTN outbound
 ```mermaid
-flowchart LR
-  You[You already joined] -->|waiting in room| LiveKit
-  Caller -->|clicks /me/link| LiveKit
-  LiveKit -->|instant audio| You
+sequenceDiagram
+  participant UI as Dashboard
+  participant Tool as agent-tool
+  participant SIP as livekit-sip
+  UI->>Tool: dial number
+  Tool->>Tool: create bridge room
+  Tool->>SIP: add SIP participant
+  Tool-->>UI: WebRTC join URL
 ```
 
 ## Features
 
-- Full n8n automation environment (with SearXNG for Assistant)
+- Full n8n automation environment (with SearXNG)
 - Caddy reverse proxy + TLS
 - Grafana + Prometheus monitoring
-- **Built-in agent dashboard** at the voice host root
-  - Per-room chat history (text, URLs, files)
-  - Inbound call card
-  - BLF-style room status (including dedicated hold room)
-  - Dial pad for outbound SIP
-- WebRTC click-to-call links (short-lived, named, or direct `/me/link`)
-- Inbound & outbound SIP
-- Minimal CRM (contacts, calls, notes, email summaries)
-- LiveKit webhook forwarding to n8n
+- **Agent dashboard** at the voice host root
+  - Bridge ringing with answer / decline
+  - Call actions (Hold / Transfer) on the WebRTC side
+  - Per-user channels, recent rooms, recent calls
+  - Dial pad (PSTN goes through the bridge)
+  - Voicemail list
+- Multiple call paths per user (`max_paths`)
+- Optional cell ring on inbound
+- WebRTC click-to-call links and personal queue
+- Minimal CRM
 - Configurable ports via `.env`
-- Automated config generation + host-folder backups
-- Simple API-key auth (store the key in n8n’s credential manager)
+- Host-folder backups
+- API-key auth
 
 ## Quick start
 
@@ -96,40 +106,17 @@ Then open:
 - n8n → `https://$N8N_HOST:8443`
 - Grafana → `https://$GRAFANA_HOST:8443`
 - **Voice agent dashboard** → `https://$VOICE_HOST:8443`
-- Voice join links → generated from the dashboard
-
-## Agent Dashboard
-
-See [docs/DASHBOARD.md](docs/DASHBOARD.md) for the live features and the static sample.
-
-## Backup & Restore
-
-See [docs/BACKUP.md](docs/BACKUP.md).
-
-## Monitoring & Troubleshooting
-
-See [docs/MONITORING.md](docs/MONITORING.md).
-
-## n8n Authentication
-
-See [docs/N8N-AUTH.md](docs/N8N-AUTH.md).
-
-## Grafana dashboards
-
-Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 
 ## Docs
 
-- [DESIGN.md](DESIGN.md) — how services talk, ports, flows
-- [docs/DASHBOARD.md](docs/DASHBOARD.md) — agent web page
+- [DESIGN.md](DESIGN.md) — architecture and flows
+- [docs/BRIDGE.md](docs/BRIDGE.md) — bridge, paths, ring, voicemail
+- [docs/DASHBOARD.md](docs/DASHBOARD.md) — agent UI
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
-- [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
-- [docs/BACKUP.md](docs/BACKUP.md) — full backup & restore
-- [docs/MONITORING.md](docs/MONITORING.md) — health, logs, alerting, troubleshooting
-- [examples/](examples/) — n8n workflow sketches
-- [grafana/](grafana/) — dashboards
+- [docs/BACKUP.md](docs/BACKUP.md) — backup & restore
+- [docs/MONITORING.md](docs/MONITORING.md) — health and logs
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Status
 
-Self-contained prototype ready for testing.
+Self-contained prototype. User is always WebRTC; SIP is a bridged backend leg.
