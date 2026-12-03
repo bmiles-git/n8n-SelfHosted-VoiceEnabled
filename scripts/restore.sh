@@ -15,36 +15,53 @@ if [[ ! -d "$SRC" ]]; then
 fi
 
 echo "=== Restoring from $SRC ==="
-echo "This will overwrite current data. Press Ctrl-C to abort."
-sleep 3
+if [[ -f "$SRC/manifest.txt" ]]; then
+  echo "--- Manifest ---"
+  cat "$SRC/manifest.txt"
+  echo "----------------"
+fi
+echo "This will overwrite current data and configs. Press Ctrl-C to abort."
+sleep 4
 
-# Stop stack
-docker compose down
+docker compose down || true
 
-# Restore Postgres dump (container must be started briefly or use volume)
-if [[ -f "$SRC/postgres.sql" ]]; then
-  echo "Restoring Postgres..."
-  docker compose up -d postgres
-  sleep 5
-  docker exec -i postgres psql -U "${POSTGRES_USER:-n8n}" "${POSTGRES_DB:-n8n}" < "$SRC/postgres.sql" || true
-  docker compose stop postgres
+# Restore host files first
+if [[ -d "$SRC/host-files" ]]; then
+  echo "Restoring host configs..."
+  cp -a "$SRC/host-files/." .
+fi
+if [[ -d "$SRC/config" ]]; then
+  mkdir -p config
+  cp -a "$SRC/config/." config/
+fi
+if [[ -d "$SRC/searxng" ]]; then
+  cp -a "$SRC/searxng" .
 fi
 
 # Restore volumes
-for vol in n8n_data grafana_data caddy_data prometheus_data; do
+VOLUMES=(n8n_data grafana_data caddy_data caddy_config prometheus_data)
+for vol in "${VOLUMES[@]}"; do
   archive="$SRC/${vol}.tar.gz"
   if [[ -f "$archive" ]]; then
     echo "Restoring volume $vol..."
     docker volume create "$vol" >/dev/null
     docker run --rm -v "$vol":/data -v "$SRC":/backup alpine \
-      sh -c "rm -rf /data/* && tar xzf /backup/${vol}.tar.gz -C /data"
+      sh -c "rm -rf /data/* /data/..?* /data/.[!.]* 2>/dev/null; tar xzf /backup/${vol}.tar.gz -C /data"
   fi
 done
 
-# Restore configs
-echo "Restoring configs..."
-cp -a "$SRC/.env" "$SRC/Caddyfile" "$SRC/docker-compose.yml" . 2>/dev/null || true
-mkdir -p config
-cp -a "$SRC/config/"* config/ 2>/dev/null || true
+# Restore Postgres
+if [[ -f "$SRC/postgres.sql" ]]; then
+  echo "Restoring Postgres (starting postgres temporarily)..."
+  docker compose up -d postgres
+  for i in {1..30}; do
+    docker exec postgres pg_isready -U "${POSTGRES_USER:-n8n}" && break
+    sleep 2
+  done
+  docker exec -i postgres psql -U "${POSTGRES_USER:-n8n}" -d "${POSTGRES_DB:-n8n}" < "$SRC/postgres.sql" || echo "Postgres restore had warnings (often normal)"
+  docker compose stop postgres
+fi
 
-echo "Restore finished. Start with: docker compose up -d"
+echo ""
+echo "Restore finished."
+echo "Start the stack with: docker compose up -d"
