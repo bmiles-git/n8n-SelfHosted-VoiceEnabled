@@ -1,8 +1,6 @@
 # Design Overview
 
-Single-host Docker stack that gives AI agents (primarily n8n) **and users** WebRTC click-to-call links and SIP phone calls, plus a minimal CRM they can query.
-
-Links can be short-lived (orchestrated by an agent) or named/persistent (including a direct personal queue link that can bypass n8n).
+Single-host Docker stack. Users and agents always use **WebRTC**. SIP is a backend leg only, attached through a **bridge room** when the other party is a phone.
 
 ## Architecture
 
@@ -40,50 +38,26 @@ flowchart TB
 
 ## Key flows
 
-### 1. Orchestrated click-to-call
-```mermaid
-sequenceDiagram
-  participant A as Agent / n8n
-  participant T as agent-tool
-  participant L as LiveKit
-  participant C as Caller browser
-  A->>T: POST /links {webhook, metadata}
-  T->>L: ensure room + token
-  T-->>A: URL
-  C->>L: join
-  L->>T: participant_joined webhook
-  T->>A: forward event
-  A->>T: GET /contacts or POST note
-```
+### 1. Bridge inbound
+Call hits the bridge first. The bridge rings the user’s UI and optionally their cell. Answer joins the same room over WebRTC. No answer → voicemail.
 
-### 2. Direct / personal queue
-```mermaid
-flowchart LR
-  AgentUser[Agent already in room] --> Room[Persistent LiveKit room]
-  Caller[Caller clicks /me/link] --> Room
-  Room --> Audio[Immediate two-way audio]
-```
+### 2. PSTN outbound
+User dials a number. Backend creates a bridge room, adds a SIP participant, and returns a WebRTC join URL. The user never sees SIP.
 
-### 3. Outbound SIP
-```mermaid
-sequenceDiagram
-  participant A as n8n
-  participant T as agent-tool
-  participant S as livekit-sip
-  participant P as Phone
-  A->>T: POST /calls/outbound {phone}
-  T->>S: CreateSIPParticipant
-  S->>P: SIP INVITE
-  P-->>S: answered
-  S->>T: participant joined
-  T->>A: webhook
-```
+### 3. User to user
+Pure WebRTC into the other user’s queue or a shared channel.
+
+### 4. Multiple paths
+Each user has `max_paths` concurrent bridges (default 3). When full, new calls are rejected as “all paths busy” rather than a single busy signal.
+
+## Call control
+Hold and Transfer are WebRTC actions from the user’s point of view. The bridge adds or removes SIP legs as needed.
 
 ## Ports (defaults — override in `.env`)
 
 | Service            | Port(s)              | Protocol | Purpose                  |
 |--------------------|----------------------|----------|--------------------------|
-| agent-tool         | 3000                 | TCP      | REST API + join page     |
+| agent-tool         | 3000                 | TCP      | REST API + dashboard     |
 | LiveKit            | 7880                 | TCP      | Signaling / API          |
 | LiveKit            | 7881                 | TCP      | ICE/TCP fallback         |
 | LiveKit            | 50000-50100          | UDP      | WebRTC media             |
@@ -95,12 +69,4 @@ sequenceDiagram
 | livekit-sip        | 10000-20000          | UDP      | SIP RTP media            |
 | Caddy              | 8443                 | TCP      | HTTPS                    |
 
-## Additional capabilities
-
-- Named / persistent rooms
-- Waiting state + optional hold audio
-- Join metadata
-- Presence feed
-- In-call mute / remove
-
-See `ARCHITECTURE.md` and the README for install steps.
+See [docs/BRIDGE.md](docs/BRIDGE.md) for endpoints and settings.
