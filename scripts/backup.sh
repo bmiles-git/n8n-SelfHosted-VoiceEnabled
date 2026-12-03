@@ -5,28 +5,48 @@ source .env 2>/dev/null || true
 
 BACKUP_DIR=${BACKUP_DIR:-./backups}
 RETENTION=${BACKUP_RETENTION_DAYS:-14}
-mkdir -p "$BACKUP_DIR"
-
 STAMP=$(date +%F-%H%M)
-OUT="$BACKUP_DIR/voice-$STAMP.sql"
+DEST="$BACKUP_DIR/$STAMP"
+mkdir -p "$DEST"
 
-# Adjust container name / user / db to match your Postgres
-if docker ps --format '{{.Names}}' | grep -q postgres; then
-  docker exec postgres pg_dump -U "${POSTGRES_USER:-voice}" "${POSTGRES_DB:-voice}" > "$OUT" || echo "-- dump failed" > "$OUT"
+echo "=== Backup $STAMP ==="
+
+# 1. Postgres (n8n + CRM data)
+if docker ps --format '{{.Names}}' | grep -q '^postgres$'; then
+  echo "Dumping Postgres..."
+  docker exec postgres pg_dump -U "${POSTGRES_USER:-n8n}" "${POSTGRES_DB:-n8n}" > "$DEST/postgres.sql"
 else
-  echo "-- no postgres container found" > "$OUT"
+  echo "Postgres container not running"
 fi
 
-# Rotate by age
-find "$BACKUP_DIR" -name 'voice-*.sql' -mtime +"$RETENTION" -delete 2>/dev/null || true
+# 2. Named volumes that hold state
+for vol in n8n_data grafana_data caddy_data prometheus_data; do
+  if docker volume inspect "$vol" >/dev/null 2>&1; then
+    echo "Archiving volume $vol..."
+    docker run --rm -v "$vol":/data -v "$DEST":/backup alpine \
+      tar czf "/backup/${vol}.tar.gz" -C /data .
+  fi
+done
 
-# Status file for Grafana / dashboard
+# 3. Configs and secrets (host files)
+echo "Copying configs..."
+mkdir -p "$DEST/config"
+cp -a .env Caddyfile docker-compose.yml "$DEST/" 2>/dev/null || true
+cp -a config/* "$DEST/config/" 2>/dev/null || true
+cp -a searxng "$DEST/" 2>/dev/null || true
+cp -a grafana "$DEST/" 2>/dev/null || true
+
+# 4. Rotate old backups
+find "$BACKUP_DIR" -maxdepth 1 -type d -name '20*' -mtime +"$RETENTION" -exec rm -rf {} + 2>/dev/null || true
+
+# 5. Status
 cat > "$BACKUP_DIR/status.json" <<EOF
 {
   "last_backup": "$(date -Iseconds)",
-  "file": "$(basename "$OUT")",
+  "directory": "$STAMP",
   "retention_days": $RETENTION
 }
 EOF
 
-echo "Backup written to $OUT"
+echo "Backup complete: $DEST"
+ls -lh "$DEST"
