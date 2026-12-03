@@ -1,21 +1,20 @@
 # n8n-SelfHosted-VoiceEnabled
 
-Lightweight self-hosted voice tool for AI agents (WebRTC click-to-call + SIP).
+**Self-contained** single-host Docker stack: n8n + Caddy + SearXNG + Postgres + Grafana + monitoring **plus** lightweight WebRTC/SIP voice for AI agents.
 
-Designed as an **agent tool** for n8n (or similar). Single-host Docker stack for home users and small businesses.
+Designed for home users and small businesses.
 
-## Features (prototype)
+## Features
 
-- Create short-lived or named/persistent WebRTC click-to-call links
-- Direct personal queue link (`/me/link`)
-- Inbound & outbound SIP via ITSP trunk
-- Minimal CRM: contacts, call history, notes, email interaction summaries
-- Webhooks + REST lookup so agents can make decisions from history
-- LiveKit webhook receiver that forwards events to n8n
+- Full n8n automation environment (with SearXNG for Assistant)
+- Caddy reverse proxy + TLS
+- Grafana + Prometheus monitoring
+- WebRTC click-to-call links (short-lived, named, or direct `/me/link`)
+- Inbound & outbound SIP
+- Minimal CRM (contacts, calls, notes, email summaries)
+- LiveKit webhook forwarding to n8n
 - Configurable ports via `.env`
-- Automated config generation + host-folder backups with rotation
-- Structured JSON logging
-- Grafana dashboards for real-time, CDR, and host/backup status
+- Automated config generation + host-folder backups
 
 ## Quick start
 
@@ -23,40 +22,29 @@ Designed as an **agent tool** for n8n (or similar). Single-host Docker stack for
 git clone https://github.com/bmiles-git/n8n-SelfHosted-VoiceEnabled.git
 cd n8n-SelfHosted-VoiceEnabled
 cp .env.example .env
-# Edit .env (domain, SIP trunk, API keys, ports if needed)
+# Edit .env — set domains, passwords, encryption key, SIP details
 chmod +x install.sh
 ./install.sh
 docker compose up -d
 ```
 
+Then open:
+- n8n → `https://$N8N_HOST:8443`
+- Grafana → `https://$GRAFANA_HOST:8443`
+- Voice join links → `https://$VOICE_HOST:8443`
+
 ## Grafana dashboards
 
-Importable dashboards are in the [`grafana/`](grafana/) folder:
-
-1. Open Grafana → **Dashboards → New → Import**
-2. Upload one of:
-   - `grafana/voice-realtime.json`
-   - `grafana/voice-cdr.json`
-   - `grafana/host-backups.json`
-3. Select your Prometheus and Postgres datasources
-4. Import
-
-See [`grafana/README.md`](grafana/README.md) for datasource notes and query adjustments.
+Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 
 ## Docs
 
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
-- [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — create a SIP trunk and wire webhooks
+- [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
 - [examples/](examples/) — n8n workflow sketches
-- [grafana/](grafana/) — importable dashboards (real-time, CDR, host & backups)
-- [ARCHITECTURE.md](ARCHITECTURE.md) — additional notes
-
-## Architecture
-
-- `webrtc-agent-tool` — single front door for n8n (links, outbound calls, CRM, webhooks)
-- `livekit-server` + `coturn` + `redis` + `livekit-sip`
-- Existing n8n + Caddy + Postgres + Grafana can sit alongside
+- [grafana/](grafana/) — dashboards
+- [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Status
 
-Core prototype implemented. Ready for end-to-end testing with a real ITSP trunk and n8n.
+Self-contained prototype ready for testing.
