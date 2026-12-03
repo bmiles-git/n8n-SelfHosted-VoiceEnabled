@@ -101,12 +101,16 @@ app.get('/', (req, res) => {
     #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
     .key-row { display: flex; gap: .5rem; align-items: center; }
     .other-links a { color: #93c5fd; margin-right: 1rem; }
+    .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; max-width: 240px; margin: 1rem 0; }
+    .dialpad button { font-size: 1.2rem; padding: .8rem; }
+    .call-buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
   </style>
 </head>
 <body>
   <header>
     <h2 style="margin:0">Voice Agent Tool</h2>
     <nav>
+      <a href="#dial">Dial</a>
       <a href="#links">Create Link</a>
       <a href="#me">My Direct Link</a>
       <a href="#presence">Presence</a>
@@ -125,6 +129,23 @@ app.get('/', (req, res) => {
       </div>
       <p style="font-size:.85rem;color:#64748b;margin:.5rem 0 0">Stored only in this browser. Used for all requests below.<br>
       In n8n: create a <b>Header Auth</b> credential with Name = <code>x-api-key</code> and Value = your key.</p>
+    </div>
+
+    <div class="card" id="dial">
+      <h3>Dial Pad (Outbound SIP)</h3>
+      <input id="dialNumber" placeholder="+15551234567" style="width:100%;max-width:280px;font-size:1.1rem;">
+      <div class="dialpad">
+        <button onclick="dial('1')">1</button><button onclick="dial('2')">2</button><button onclick="dial('3')">3</button>
+        <button onclick="dial('4')">4</button><button onclick="dial('5')">5</button><button onclick="dial('6')">6</button>
+        <button onclick="dial('7')">7</button><button onclick="dial('8')">8</button><button onclick="dial('9')">9</button>
+        <button onclick="dial('*')">*</button><button onclick="dial('0')">0</button><button onclick="dial('#')">#</button>
+      </div>
+      <div class="call-buttons">
+        <button onclick="placeCall()" style="background:#16a34a;color:white;">Call</button>
+        <button onclick="clearDial()">Clear</button>
+        <button onclick="hangup()" style="background:#dc2626;color:white;">Hang up</button>
+      </div>
+      <p style="font-size:.85rem;color:#64748b;">Uses your configured SIP trunk. Room is created automatically.</p>
     </div>
 
     <div class="card" id="links">
@@ -182,6 +203,30 @@ function clearKey() {
 
 function log(obj) {
   document.getElementById('output').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+}
+
+function dial(d) {
+  const el = document.getElementById('dialNumber');
+  el.value += d;
+}
+
+function clearDial() {
+  document.getElementById('dialNumber').value = '';
+}
+
+async function placeCall() {
+  const phone = document.getElementById('dialNumber').value.trim();
+  if (!phone) return log('Enter a number');
+  const r = await fetch('/calls/outbound', {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ phone })
+  });
+  log(await r.json());
+}
+
+async function hangup() {
+  log('Hang-up is handled by leaving the room or using the remove participant endpoint.');
 }
 
 async function createLink() {
