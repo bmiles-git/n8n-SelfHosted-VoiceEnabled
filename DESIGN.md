@@ -4,28 +4,80 @@ Single-host Docker stack that gives AI agents (primarily n8n) **and users** WebR
 
 Links can be short-lived (orchestrated by an agent) or named/persistent (including a direct personal queue link that can bypass n8n).
 
-## How the pieces talk
+## Architecture
 
-```
-n8n (or any agent)
-   │  REST + webhooks
-   ▼
-webrtc-agent-tool          ← single front door
-   │  LiveKit Server SDK / HTTP
-   ▼
-livekit-server  ↔  redis  ↔  livekit-sip
-   │                │
-   │                └─ SIP/RTP ←→ ITSP (Twilio, Telnyx, etc.)
-   │
-   └─ WebRTC ←→ Browser (via Coturn for NAT)
+```mermaid
+flowchart TB
+  subgraph Edge
+    Caddy
+  end
+  subgraph Core
+    n8n
+    Postgres[(Postgres)]
+    Grafana
+    SearXNG
+  end
+  subgraph VoicePlane
+    Agent[webrtc-agent-tool]
+    LK[livekit-server]
+    Coturn
+    Redis
+    SIP[livekit-sip]
+  end
+  Browser((Browser)) -->|WebRTC| Coturn
+  ITSP((ITSP / Phone)) -->|SIP/RTP| SIP
+  n8n <-->|REST + webhooks| Agent
+  Agent --> LK
+  LK --- Coturn
+  LK --- Redis
+  LK --- SIP
+  Caddy --> n8n
+  Caddy --> Agent
+  Caddy --> Grafana
+  Caddy --> SearXNG
+  Agent --> Postgres
 ```
 
-- **Agent tool** is the only service n8n talks to.
-- **LiveKit** handles all media rooms (browser or SIP participants look the same).
-- **livekit-sip** bridges phone calls into those rooms.
-- **Coturn** provides TURN so browsers behind NAT can connect.
-- **Redis** is required for LiveKit + SIP coordination.
-- **Postgres** (existing or dedicated) stores the minimal CRM.
+## Key flows
+
+### 1. Orchestrated click-to-call
+```mermaid
+sequenceDiagram
+  participant A as Agent / n8n
+  participant T as agent-tool
+  participant L as LiveKit
+  participant C as Caller browser
+  A->>T: POST /links {webhook, metadata}
+  T->>L: ensure room + token
+  T-->>A: URL
+  C->>L: join
+  L->>T: participant_joined webhook
+  T->>A: forward event
+  A->>T: GET /contacts or POST note
+```
+
+### 2. Direct / personal queue
+```mermaid
+flowchart LR
+  AgentUser[Agent already in room] --> Room[Persistent LiveKit room]
+  Caller[Caller clicks /me/link] --> Room
+  Room --> Audio[Immediate two-way audio]
+```
+
+### 3. Outbound SIP
+```mermaid
+sequenceDiagram
+  participant A as n8n
+  participant T as agent-tool
+  participant S as livekit-sip
+  participant P as Phone
+  A->>T: POST /calls/outbound {phone}
+  T->>S: CreateSIPParticipant
+  S->>P: SIP INVITE
+  P-->>S: answered
+  S->>T: participant joined
+  T->>A: webhook
+```
 
 ## Ports (defaults — override in `.env`)
 
@@ -41,43 +93,14 @@ livekit-server  ↔  redis  ↔  livekit-sip
 | Redis              | 6379                 | TCP      | Internal state           |
 | livekit-sip        | 5060                 | UDP/TCP  | SIP signaling            |
 | livekit-sip        | 10000-20000          | UDP      | SIP RTP media            |
-| Caddy (existing)   | 8443                 | TCP      | HTTPS for join links     |
-
-Host networking is used for LiveKit, Coturn, and livekit-sip so media ports work reliably.
-
-## Key flows
-
-1. **Create click-to-call link** (short-lived or named)  
-   n8n or user → `POST /links` (optional `room` name + metadata) → agent-tool creates/joins LiveKit room + token → returns URL  
-   Caller opens URL → browser joins room → optional webhook to n8n
-
-2. **Direct / persistent room link** (agent queue style)  
-   `GET /me/link` or `POST /links` with a fixed room name → always returns a link to your waiting room  
-   You stay joined; callers appear immediately. Optional lightweight join event.
-
-3. **Outbound SIP call**  
-   n8n → `POST /calls/outbound` → agent-tool asks SIP service to dial → participant joins room → same webhooks
-
-4. **CRM lookup**  
-   n8n → `GET /contacts?phone=…` or `/contacts/{id}/timeline` → agent-tool returns history so the workflow can decide what to do
-
-5. **Email touch**  
-   n8n receives email → `POST /contacts/{id}/interactions` with subject + snippet + link
-
-6. **In-call controls**  
-   `POST /rooms/{room}/participants/{id}/mute` or `/remove`
+| Caddy              | 8443                 | TCP      | HTTPS                    |
 
 ## Additional capabilities
 
-- **Named / persistent rooms** — auto-created on first use; support both ephemeral and long-lived.
-- **Waiting state** — optional short hold audio (static file) when caller joins before an agent.
-- **Join metadata** — `caller_name`, `purpose`, `contact_id`, etc. stored on the call record and sent in webhooks.
-- **Presence** — simple feed of who is in which room.
+- Named / persistent rooms
+- Waiting state + optional hold audio
+- Join metadata
+- Presence feed
+- In-call mute / remove
 
-## Config automation
-
-- User edits only `.env`
-- `install.sh` renders `config/livekit.yaml`, `turnserver.conf`, and `sip.yaml` from templates
-- Everything else is docker-compose + the agent-tool
-
-See `ARCHITECTURE.md` for more detailed notes and `README.md` for install steps.
+See `ARCHITECTURE.md` and the README for install steps.
