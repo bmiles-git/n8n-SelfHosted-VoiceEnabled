@@ -65,77 +65,93 @@ app.post('/chat', auth, async (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  const links = [N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`, GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`, SEARCH_URL && `<a href="${SEARCH_URL}" target="_blank">Search</a>`].filter(Boolean).join('');
+  const links = [N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`, GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`].filter(Boolean).join(' · ');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Voice</title>
+<title>Voice — Agent Softphone</title>
 <style>
-  :root { --sidebar:#1e2937; --accent:#0ea5e9; --bg:#f1f5f9; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; flex-direction:column; }
-  header { background:#0f172a; color:white; padding:.6rem 1.2rem; display:flex; align-items:center; justify-content:space-between; }
-  header h1 { margin:0; font-size:1.1rem; }
-  .header-links a { color:#7dd3fc; margin-left:1rem; text-decoration:none; font-size:.85rem; }
-  .layout { flex:1; display:flex; overflow:hidden; }
-  .sidebar { width:280px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
-  .sidebar h3 { margin:1rem 1rem .5rem; font-size:.75rem; text-transform:uppercase; color:#94a3b8; }
+  :root { --sidebar:#0f172a; --accent:#0ea5e9; --bg:#f8fafc; --border:#e2e8f0; --green:#16a34a; --red:#dc2626; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; }
+  .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; display:flex; flex-direction:column; }
+  .brand { padding:1.1rem 1.2rem; display:flex; align-items:center; gap:.6rem; border-bottom:1px solid #1e293b; }
+  .brand-icon { width:28px; height:28px; background:var(--accent); border-radius:8px; display:flex; align-items:center; justify-content:center; }
+  .nav-item { padding:.55rem 1.2rem; font-size:.9rem; color:#cbd5e1; cursor:pointer; }
+  .nav-item:hover { background:#1e293b; }
+  .section-title { padding:1rem 1.2rem .4rem; font-size:.7rem; text-transform:uppercase; color:#64748b; }
   .room-list { flex:1; overflow:auto; }
-  .room-item { padding:.75rem 1rem; cursor:pointer; border-left:3px solid transparent; }
-  .room-item:hover, .room-item.active { background:#334155; border-left-color:var(--accent); }
+  .room { padding:.65rem 1.2rem; display:flex; align-items:center; gap:.6rem; cursor:pointer; }
+  .room:hover, .room.active { background:#1e293b; }
+  .room .dot { width:8px; height:8px; border-radius:50%; background:#3b82f6; }
+  .room .info { flex:1; }
+  .room .name { font-size:.85rem; }
+  .room .meta { font-size:.7rem; color:#94a3b8; }
   .main { flex:1; display:flex; flex-direction:column; }
-  .context-header { background:white; border-bottom:1px solid #e2e8f0; padding:1rem 1.5rem; display:flex; justify-content:space-between; align-items:center; }
-  .chat-area { flex:1; overflow:auto; padding:1.5rem; }
-  .msg { margin-bottom:.75rem; max-width:70%; }
-  .msg.me { margin-left:auto; text-align:right; }
-  .msg .bubble { display:inline-block; padding:.6rem .9rem; border-radius:12px; background:#e2e8f0; }
-  .msg.me .bubble { background:var(--accent); color:white; }
-  .composer { background:white; border-top:1px solid #e2e8f0; padding:1rem 1.5rem; display:flex; gap:.5rem; }
-  .composer input { flex:1; padding:.7rem 1rem; border:1px solid #e2e8f0; border-radius:8px; }
-  .composer button { background:var(--accent); color:white; border:none; border-radius:8px; padding:.7rem 1.2rem; cursor:pointer; }
-  .dialer { position:fixed; bottom:1.5rem; right:1.5rem; background:white; border-radius:16px; box-shadow:0 10px 40px rgba(0,0,0,.15); padding:1rem; width:280px; }
-  .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.4rem; margin:.5rem 0; }
-  .dialpad button { padding:.8rem; font-size:1.1rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
-  .key-input { margin:.5rem 1rem; }
+  .topbar { background:white; border-bottom:1px solid var(--border); padding:.7rem 1.5rem; display:flex; justify-content:space-between; align-items:center; }
+  .content { flex:1; display:flex; overflow:hidden; }
+  .chat-panel { flex:1; padding:1rem; display:flex; flex-direction:column; }
+  .chat-card { background:white; border-radius:12px; border:1px solid var(--border); flex:1; display:flex; flex-direction:column; }
+  .chat-header { padding:.8rem 1rem; border-bottom:1px solid var(--border); }
+  .messages { flex:1; overflow:auto; padding:1rem; }
+  .msg { margin-bottom:.8rem; }
+  .msg .text { display:inline-block; background:#f1f5f9; padding:.5rem .8rem; border-radius:12px; }
+  .msg.me { text-align:right; }
+  .msg.me .text { background:#e0f2fe; }
+  .composer { padding:.75rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; }
+  .composer input { flex:1; padding:.6rem; border:1px solid var(--border); border-radius:8px; }
+  .composer button { background:var(--accent); color:white; border:none; border-radius:8px; padding:.6rem 1rem; cursor:pointer; }
+  .right { width:320px; padding:1rem; display:flex; flex-direction:column; gap:1rem; }
+  .card { background:white; border-radius:12px; border:1px solid var(--border); padding:1rem; }
+  .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem; margin:.6rem 0; }
+  .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:8px; cursor:pointer; }
+  .call-btn { width:100%; background:var(--green); color:white; border:none; padding:.65rem; border-radius:8px; cursor:pointer; }
+  .key-input { margin:.5rem 1.2rem; }
   .key-input input { width:100%; padding:.4rem; border-radius:6px; border:1px solid #475569; background:#334155; color:white; }
-  #status { font-size:.8rem; color:#64748b; padding:0 1.5rem .5rem; }
+  #status { font-size:.75rem; color:#64748b; padding:.3rem 1rem; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Voice</h1>
-  <div class="header-links">${links}</div>
-</header>
-<div class="layout">
-  <div class="sidebar">
-    <div class="key-input"><input id="apiKeyInput" type="password" placeholder="API key" onchange="saveKey()"></div>
-    <h3>Active Rooms</h3>
-    <div class="room-list" id="roomList"></div>
-  </div>
-  <div class="main">
-    <div class="context-header">
-      <h2 id="currentRoom">Select a room</h2>
-      <button onclick="refreshRooms()" style="background:#e2e8f0;border:none;padding:.4rem .8rem;border-radius:6px;cursor:pointer">Refresh</button>
-    </div>
-    <div id="status"></div>
-    <div class="chat-area" id="chatArea"></div>
-    <div class="composer">
-      <input id="chatMsg" placeholder="Type a message…" onkeydown="if(event.key==='Enter')sendChat()">
-      <button onclick="sendChat()">Send</button>
-    </div>
-  </div>
+<div class="sidebar">
+  <div class="brand"><div class="brand-icon">📞</div><strong>Agent Softphone</strong></div>
+  <div class="key-input"><input id="apiKeyInput" type="password" placeholder="API key" onchange="saveKey()"></div>
+  <div class="nav-item">Rooms</div>
+  <div class="section-title">Active Rooms</div>
+  <div class="room-list" id="roomList"></div>
 </div>
-<div class="dialer">
-  <input id="dialNumber" placeholder="Number" style="width:100%;padding:.6rem;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:.5rem">
-  <div class="dialpad">
-    <button onclick="dial('1')">1</button><button onclick="dial('2')">2</button><button onclick="dial('3')">3</button>
-    <button onclick="dial('4')">4</button><button onclick="dial('5')">5</button><button onclick="dial('6')">6</button>
-    <button onclick="dial('7')">7</button><button onclick="dial('8')">8</button><button onclick="dial('9')">9</button>
-    <button onclick="dial('*')">*</button><button onclick="dial('0')">0</button><button onclick="dial('#')">#</button>
+<div class="main">
+  <div class="topbar">
+    <div><strong id="currentRoom">Select a room</strong><div style="font-size:.75rem;color:#64748b">${links}</div></div>
+    <button onclick="refreshRooms()" style="background:#e2e8f0;border:none;padding:.4rem .8rem;border-radius:6px;cursor:pointer">Refresh</button>
   </div>
-  <button onclick="placeCall()" style="width:100%;background:#16a34a;color:white;border:none;padding:.7rem;border-radius:8px;cursor:pointer">Call</button>
+  <div id="status"></div>
+  <div class="content">
+    <div class="chat-panel">
+      <div class="chat-card">
+        <div class="chat-header">Chat</div>
+        <div class="messages" id="chatArea"></div>
+        <div class="composer">
+          <input id="chatMsg" placeholder="Type a message…" onkeydown="if(event.key==='Enter')sendChat()">
+          <button onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </div>
+    <div class="right">
+      <div class="card">
+        <h3 style="margin-bottom:.6rem">Dial Pad</h3>
+        <input id="dialNumber" placeholder="Number" style="width:100%;padding:.55rem;border:1px solid var(--border);border-radius:8px;margin-bottom:.4rem">
+        <div class="dialpad">
+          <button onclick="dial('1')">1</button><button onclick="dial('2')">2</button><button onclick="dial('3')">3</button>
+          <button onclick="dial('4')">4</button><button onclick="dial('5')">5</button><button onclick="dial('6')">6</button>
+          <button onclick="dial('7')">7</button><button onclick="dial('8')">8</button><button onclick="dial('9')">9</button>
+          <button onclick="dial('*')">*</button><button onclick="dial('0')">0</button><button onclick="dial('#')">#</button>
+        </div>
+        <button class="call-btn" onclick="placeCall()">Call</button>
+      </div>
+    </div>
+  </div>
 </div>
 <script>
 let apiKey = localStorage.getItem('voiceApiKey') || '';
@@ -152,24 +168,24 @@ async function placeCall() {
   try {
     const r = await fetch('/calls/outbound', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ phone }) });
     const data = await r.json();
-    status(data.error || ('Dialing ' + phone + ' in ' + data.room));
+    status(data.error || ('Dialing ' + phone));
     if (!data.error) document.getElementById('dialNumber').value = '';
-  } catch (e) { status('Call failed'); }
+  } catch { status('Call failed'); }
 }
 async function refreshRooms() {
   try {
     const r = await fetch('/presence', { headers: getHeaders() });
     const rooms = await r.json();
     document.getElementById('roomList').innerHTML = (rooms || []).map(rm =>
-      '<div class="room-item' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
-      '<div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div>'
-    ).join('') || '<div style="padding:1rem;color:#94a3b8">No active rooms</div>';
+      '<div class="room' + (rm.room === currentRoom ? ' active' : '') + '" onclick="selectRoom(\'' + rm.room + '\')">' +
+      '<div class="dot"></div><div class="info"><div class="name">' + rm.room + '</div><div class="meta">' + rm.participants + ' in room</div></div></div>'
+    ).join('') || '<div style="padding:1rem;color:#94a3b8;font-size:.85rem">No active rooms</div>';
   } catch { status('Could not load rooms'); }
 }
 function selectRoom(room) {
   currentRoom = room;
   document.getElementById('currentRoom').textContent = room;
-  document.getElementById('chatArea').innerHTML = '<div style="color:#64748b;text-align:center;margin-top:2rem">Chat for ' + room + '</div>';
+  document.getElementById('chatArea').innerHTML = '';
   status('Selected ' + room);
   refreshRooms();
 }
@@ -181,9 +197,8 @@ async function sendChat() {
     const r = await fetch('/chat', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ room: currentRoom, message, from: 'You' }) });
     const data = await r.json();
     if (data.ok) {
-      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="bubble">' + message + '</div></div>';
+      document.getElementById('chatArea').innerHTML += '<div class="msg me"><div class="text">' + message + '</div></div>';
       document.getElementById('chatMsg').value = '';
-      document.getElementById('chatArea').scrollTop = document.getElementById('chatArea').scrollHeight;
       status('Sent');
     } else status(data.error || 'Send failed');
   } catch { status('Send failed'); }
@@ -264,21 +279,14 @@ app.post('/contacts/:id/interactions', auth, async (req, res) => {
 
 app.get('/join', (req, res) => {
   const lkUrl = LIVEKIT_HOST.replace(/^http/, 'ws');
-  res.send(`<!DOCTYPE html><html><head><title>Join</title></head><body style="font-family:system-ui;padding:2rem">
-<h3>Joining call...</h3>
-<div id="status"></div>
+  res.send(`<!DOCTYPE html><html><head><title>Join</title></head><body style="font-family:system-ui;padding:2rem"><h3>Joining...</h3><div id="status"></div>
 <script type="module">
 import { Room, RoomEvent } from 'https://cdn.jsdelivr.net/npm/livekit-client/+esm';
 const params = new URLSearchParams(location.search);
 const status = document.getElementById('status');
 const room = new Room();
 room.on(RoomEvent.Connected, () => { status.textContent = 'Connected to ' + params.get('room'); });
-room.on(RoomEvent.Disconnected, () => { status.textContent = 'Disconnected'; });
-try {
-  await room.connect('${lkUrl}', params.get('token'));
-} catch (e) {
-  status.textContent = 'Error: ' + e.message;
-}
+try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { status.textContent = 'Error: ' + e.message; }
 </script></body></html>`);
 });
 
