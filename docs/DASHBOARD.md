@@ -3,31 +3,37 @@
 The voice host root is the live agent softphone.
 
 ## Layout
-- Dark sidebar: Active Rooms (BLF) + Recent rooms
+- Dark sidebar: My Rooms (BLF) + Recent rooms
 - Main: chat for the selected room
-- Right panel: inbound card, channels (dropdown + pin), recent calls, dial pad
+- Right panel: inbound card, My Channels (dropdown + pin + Hand to), recent calls, dial pad
+
+## Per-user channels
+Each API key maps to a `user_id`. All rooms and pins are scoped to that user.
+- Hold room: `{userId}-hold`
+- Personal queue: `{userId}-queue`
+- Other rooms created by that user are prefixed with the user id
+
+## Handoff
+Clicking **Hand to [channel]** calls `/transfer`, which:
+- Ensures the target room exists
+- Generates a join URL/token for the receiving agent
+- Sends a data message + webhook with the join URL
+- Opens the join link in a new tab
 
 ## Working features
 - Per-room chat history (text, URLs, files)
 - Inbound card (labeled “From n8n” when identity starts with `agent-` or `workflow-`)
-- BLF dots: gray idle, red busy, amber hold, blue pinned/n8n
-- Channels stored in Postgres; pin from dropdown; transfer button
-- Recent rooms (by last_seen) and recent calls lists
-- Dial pad → outbound SIP (logged to calls table)
-- Hold room always present
+- BLF dots: gray idle, red busy, amber hold, blue pinned
+- Channels stored in Postgres (per user); pin from dropdown
+- Recent rooms and recent calls
+- Dial pad → outbound SIP
 - API key in browser localStorage
 
-## Not yet wired (known gaps)
-- No true media move/transfer (transfer only sends a data message + webhook)
-- No in-browser audio softphone
-- Chat history is in-memory (lost on restart)
-- Hold music upload exists but is not played automatically in the hold room
-- Contact match on inbound is not shown in the UI yet
+## Not yet wired
+- True media move (handoff is signaling + join link; receiving agent joins and takes over)
+- In-browser audio softphone
+- Chat history is in-memory
+- Hold music not auto-played
 
 ## Config
-- `HOLD_ROOM` — default `hold`
-- `N8N_CHANNELS` — comma-separated rooms seeded and pinned on startup
-- `AGENT_TOOL_API_KEY` — used by the dashboard
-
-## Static sample
-See [`dashboard-sample.html`](dashboard-sample.html) for the target visual style.
+- `AGENT_TOOL_API_KEY` — used by the dashboard (also identifies the user)
