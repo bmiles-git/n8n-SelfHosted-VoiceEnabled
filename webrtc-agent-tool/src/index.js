@@ -10,6 +10,7 @@ const { createToken, ensureRoom, roomService } = require('./livekit');
 const { callTypeFromRoom, allowedActions } = require('./call-types');
 const { mountActionRoutes } = require('./routes-actions');
 const { mountBridgeRoutes } = require('./routes-bridge');
+const { mountCrmExtra } = require('./routes-crm-extra');
 
 const app = express();
 app.use(express.json());
@@ -51,6 +52,7 @@ function auth(req, res, next) {
 
 mountActionRoutes(app, { auth, ensureRoom, createToken, PUBLIC_BASE_URL, sipClient, roomService, roomClient });
 mountBridgeRoutes(app, { auth, ensureRoom, createToken, PUBLIC_BASE_URL, sipClient });
+mountCrmExtra(app, { auth });
 
 function isAgentIdentity(id) {
   return id && (id.startsWith('agent-') || id.startsWith('workflow-'));
@@ -159,7 +161,7 @@ app.get('/room/:name/type', auth, (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  const links = [N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`, GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`].filter(Boolean).join(' · ');
+  const links = [`<a href="/crm">Contacts</a>`, N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`, GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`].filter(Boolean).join(' · ');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
