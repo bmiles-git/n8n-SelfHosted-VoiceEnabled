@@ -96,13 +96,15 @@ Then open:
 
 ## Backup & Restore
 
-See [docs/BACKUP.md](docs/BACKUP.md).  
-`./scripts/backup.sh` covers Postgres, n8n/Grafana/Caddy/Prometheus volumes, and all configs.  
-`./scripts/restore.sh <backup-dir>` restores them.
+See [docs/BACKUP.md](docs/BACKUP.md).
+
+## Monitoring & Troubleshooting
+
+See [docs/MONITORING.md](docs/MONITORING.md) for health checks, log locations, common issues, and alerting ideas.
 
 ## n8n Authentication
 
-See [docs/N8N-AUTH.md](docs/N8N-AUTH.md) for the exact steps to store the API key in n8n’s Header Auth credential.
+See [docs/N8N-AUTH.md](docs/N8N-AUTH.md).
 
 ## Grafana dashboards
 
@@ -114,6 +116,7 @@ Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
 - [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
 - [docs/BACKUP.md](docs/BACKUP.md) — full backup & restore
+- [docs/MONITORING.md](docs/MONITORING.md) — health, logs, alerting, troubleshooting
 - [examples/](examples/) — n8n workflow sketches
 - [grafana/](grafana/) — dashboards
 - [ARCHITECTURE.md](ARCHITECTURE.md)
