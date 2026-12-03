@@ -29,6 +29,20 @@ chmod +x install.sh
 docker compose up -d
 ```
 
+## Grafana dashboards
+
+Importable dashboards are in the [`grafana/`](grafana/) folder:
+
+1. Open Grafana → **Dashboards → New → Import**
+2. Upload one of:
+   - `grafana/voice-realtime.json`
+   - `grafana/voice-cdr.json`
+   - `grafana/host-backups.json`
+3. Select your Prometheus and Postgres datasources
+4. Import
+
+See [`grafana/README.md`](grafana/README.md) for datasource notes and query adjustments.
+
 ## Docs
 
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
