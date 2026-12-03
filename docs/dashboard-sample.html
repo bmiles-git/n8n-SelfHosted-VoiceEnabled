@@ -12,18 +12,16 @@
   }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { font-family:system-ui,-apple-system,sans-serif; background:var(--bg); height:100vh; display:flex; color:var(--text); }
-
   .sidebar { width:240px; background:var(--sidebar); color:#e5e7eb; display:flex; flex-direction:column; }
   .brand { padding:1rem 1rem .6rem; display:flex; align-items:center; gap:.6rem; }
   .logo { width:32px; height:32px; background:#38bdf8; border-radius:8px; display:flex; align-items:center; justify-content:center; }
   .brand-text { font-weight:600; font-size:.95rem; }
   .ready { font-size:.7rem; color:#86efac; display:flex; align-items:center; gap:.3rem; }
   .ready i { width:6px; height:6px; background:#22c55e; border-radius:50%; display:inline-block; }
-  .nav { padding:.4rem 0; }
   .nav-item { padding:.55rem 1rem; display:flex; align-items:center; gap:.6rem; font-size:.85rem; color:#cbd5e1; cursor:pointer; }
   .nav-item.active { background:var(--hover); color:white; border-left:3px solid var(--accent); }
   .nav-item .badge { margin-left:auto; background:var(--accent); color:white; font-size:.7rem; padding:.05rem .45rem; border-radius:10px; }
-  .section { padding:.8rem 1rem .3rem; font-size:.7rem; text-transform:uppercase; color:#64748b; display:flex; justify-content:space-between; }
+  .section { padding:.8rem 1rem .3rem; font-size:.7rem; text-transform:uppercase; color:#64748b; }
   .room { padding:.5rem 1rem; display:flex; align-items:center; gap:.5rem; font-size:.85rem; }
   .room .dot { width:8px; height:8px; border-radius:50%; }
   .room .info { flex:1; }
@@ -31,17 +29,13 @@
   .pill { font-size:.65rem; padding:.1rem .45rem; border-radius:10px; font-weight:600; }
   .pill.busy { background:#7f1d1d; color:#fecaca; }
   .pill.ok { background:#14532d; color:#bbf7d0; }
-  .pill.away { background:#374151; color:#d1d5db; }
   .agent { margin-top:auto; padding:.8rem 1rem; border-top:1px solid #1e293b; display:flex; align-items:center; gap:.6rem; }
   .avatar { width:32px; height:32px; border-radius:50%; background:#475569; display:flex; align-items:center; justify-content:center; font-size:.75rem; font-weight:600; }
-
   .main { flex:1; display:flex; flex-direction:column; }
   .topbar { background:white; border-bottom:1px solid var(--border); padding:.6rem 1.2rem; display:flex; align-items:center; justify-content:space-between; }
   .topbar h2 { font-size:1rem; }
   .topbar .sub { font-size:.75rem; color:var(--muted); }
-  .icons { display:flex; gap:.8rem; color:var(--muted); font-size:.9rem; }
   .content { flex:1; display:flex; padding:1rem; gap:1rem; overflow:hidden; }
-
   .chat { flex:1; background:white; border:1px solid var(--border); border-radius:12px; display:flex; flex-direction:column; }
   .chat-head { padding:.8rem 1rem; border-bottom:1px solid var(--border); display:flex; align-items:center; }
   .tabs { display:flex; gap:1.2rem; padding:.5rem 1rem; border-bottom:1px solid var(--border); font-size:.85rem; }
@@ -55,12 +49,13 @@
   .msg.me .text { background:#e0f2fe; }
   .composer { padding:.7rem 1rem; border-top:1px solid var(--border); display:flex; gap:.5rem; align-items:center; }
   .composer input { flex:1; padding:.55rem .8rem; border:1px solid var(--border); border-radius:8px; }
-
-  .side { width:300px; display:flex; flex-direction:column; gap:1rem; }
+  .side { width:320px; display:flex; flex-direction:column; gap:1rem; overflow:auto; }
   .panel { background:white; border:1px solid var(--border); border-radius:12px; padding:1rem; }
-  .panel h3 { font-size:.95rem; margin-bottom:.6rem; display:flex; align-items:center; gap:.4rem; }
+  .panel h3 { font-size:.95rem; margin-bottom:.6rem; }
   .who { text-align:center; margin-bottom:.6rem; }
   .big { width:56px; height:56px; border-radius:50%; background:#ede9fe; color:#7c3aed; display:flex; align-items:center; justify-content:center; font-weight:600; margin:0 auto .4rem; }
+  .crm { font-size:.8rem; text-align:left; background:#f9fafb; border-radius:8px; padding:.7rem; margin-bottom:.6rem; }
+  .crm div { margin:.15rem 0; }
   .notes { background:#f9fafb; border-radius:8px; padding:.7rem; font-size:.8rem; margin-bottom:.6rem; }
   .notes h4 { font-size:.75rem; color:var(--muted); margin-bottom:.2rem; }
   .actions { display:flex; gap:.5rem; }
@@ -70,35 +65,26 @@
   .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:.3rem; margin:.5rem 0; }
   .pad button { padding:.55rem; border:none; background:#f3f4f6; border-radius:8px; cursor:pointer; }
   .call { width:100%; background:var(--green); color:white; border:none; padding:.6rem; border-radius:8px; font-weight:600; }
+  .action { padding:.3rem 0; border-bottom:1px solid #f3f4f6; font-size:.8rem; }
 </style>
 </head>
 <body>
 <aside class="sidebar">
-  <div class="brand">
-    <div class="logo">☁</div>
-    <div><div class="brand-text">Agent Softphone</div><div class="ready"><i></i> Ready</div></div>
-  </div>
-  <div class="nav">
-    <div class="nav-item active">Rooms</div>
-    <div class="nav-item">Contacts</div>
-    <div class="nav-item">Call History</div>
-    <div class="nav-item">Voicemail <span class="badge">2</span></div>
-    <div class="nav-item">Analytics</div>
-    <div class="nav-item">Settings</div>
-  </div>
-  <div class="section">Active Rooms <span>›</span></div>
-  <div class="room"><div class="dot" style="background:#3b82f6"></div><div class="info"><div>Sales Support</div><div class="meta">3 agents · Busy</div></div><span class="pill busy">Busy</span></div>
-  <div class="room"><div class="dot" style="background:#a855f7"></div><div class="info"><div>Billing Inquiries</div><div class="meta">2 agents · Available</div></div><span class="pill ok">Available</span></div>
-  <div class="room"><div class="dot" style="background:#f97316"></div><div class="info"><div>Technical Support</div><div class="meta">4 agents · Busy</div></div><span class="pill busy">Busy</span></div>
-  <div class="room"><div class="dot" style="background:#22c55e"></div><div class="info"><div>Customer Retention</div><div class="meta">2 agents · Available</div></div><span class="pill ok">Available</span></div>
+  <div class="brand"><div class="logo">☁</div><div><div class="brand-text">Agent Softphone</div><div class="ready"><i></i> Ready</div></div></div>
+  <div class="nav-item active">Rooms</div>
+  <div class="nav-item">Contacts</div>
+  <div class="nav-item">Call History</div>
+  <div class="nav-item">Voicemail <span class="badge">2</span></div>
+  <div class="nav-item">Analytics</div>
+  <div class="nav-item">Settings</div>
+  <div class="section">Active Rooms</div>
+  <div class="room"><div class="dot" style="background:#3b82f6"></div><div class="info"><div>Sales Support</div><div class="meta">3 agents</div></div><span class="pill busy">Busy</span></div>
+  <div class="room"><div class="dot" style="background:#a855f7"></div><div class="info"><div>Billing Inquiries</div><div class="meta">2 agents</div></div><span class="pill ok">Available</span></div>
+  <div class="room"><div class="dot" style="background:#f97316"></div><div class="info"><div>Technical Support</div><div class="meta">4 agents</div></div><span class="pill busy">Busy</span></div>
   <div class="agent"><div class="avatar">AM</div><div><div style="font-size:.85rem">Alex Morgan</div><div style="font-size:.7rem;color:#94a3b8">Ext. 2047</div></div></div>
 </aside>
-
 <div class="main">
-  <div class="topbar">
-    <div><h2>Sales Support</h2><div class="sub">Room ID: #SLS-2048</div></div>
-    <div class="icons">○ ⚙ ❓ · More</div>
-  </div>
+  <div class="topbar"><div><h2>Sales Support</h2><div class="sub">Room ID: #SLS-2048</div></div><div style="font-size:.85rem;color:#0ea5e9">Contacts</div></div>
   <div class="content">
     <div class="chat">
       <div class="chat-head"><strong>Sales Support</strong><span style="margin-left:auto;font-size:.75rem;color:var(--muted)">3 agents</span></div>
@@ -111,14 +97,22 @@
       </div>
       <div class="composer"><input placeholder="Type a message..."><span>😊</span><span>📎</span><span>➤</span></div>
     </div>
-
     <div class="side">
       <div class="panel">
         <h3>📞 Inbound Call</h3>
-        <div class="who"><div class="big">JD</div><div style="font-weight:600">Jane Doe</div><div style="color:var(--muted);font-size:.85rem">(415) 555-0187</div><div style="font-size:.75rem;color:#2563eb;margin-top:.2rem">● Customer</div></div>
-        <div class="notes"><h4>Recent Notes</h4>Called on 5/12 about billing issue. Promised follow-up by EOD. Followed up via email.<div style="font-size:.75rem;color:var(--muted);margin-top:.3rem">Last contact: May 12, 2024</div></div>
+        <div class="who"><div class="big">JD</div><div style="font-weight:600">Jane Doe</div><div style="color:var(--muted);font-size:.85rem">(415) 555-0187</div><div style="font-size:.75rem;color:#2563eb;margin-top:.2rem">● Customer · Acme Co</div></div>
+        <div class="crm">
+          <div><b>Email</b> jane@acme.example</div>
+          <div><b>Address</b> 123 Main St, Portland OR</div>
+          <div><b>Company</b> Acme Co</div>
+        </div>
+        <div class="notes">
+          <h4>Last actions</h4>
+          <div class="action">Call · Asked about billing <small style="color:var(--muted)">12/1 3:10 PM</small></div>
+          <div class="action">Email · Sent invoice summary <small style="color:var(--muted)">11/28 9:02 AM</small></div>
+        </div>
         <div class="actions"><button class="acc">Accept</button><button class="dec">Decline</button></div>
-        <div style="font-size:.75rem;color:var(--muted);text-align:center;margin-top:.4rem">Press Accept to answer or Decline to send to voicemail.</div>
+        <div style="font-size:.75rem;color:var(--muted);text-align:center;margin-top:.4rem">Accept answers. Decline sends to voicemail.</div>
       </div>
       <div class="panel">
         <h3>Dial Pad</h3>
