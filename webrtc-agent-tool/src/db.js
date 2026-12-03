@@ -61,6 +61,40 @@ async function init() {
       PRIMARY KEY (name, user_id)
     );
 
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id TEXT PRIMARY KEY,
+      ring_ui BOOLEAN DEFAULT true,
+      ring_cell BOOLEAN DEFAULT false,
+      cell_number TEXT,
+      max_paths INT DEFAULT 3,
+      voicemail_enabled BOOLEAN DEFAULT true,
+      updated_at TIMESTAMPTZ DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS bridges (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id TEXT NOT NULL,
+      room TEXT NOT NULL,
+      direction TEXT,
+      status TEXT DEFAULT 'ringing',
+      caller TEXT,
+      target TEXT,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      answered_at TIMESTAMPTZ,
+      ended_at TIMESTAMPTZ
+    );
+
+    CREATE TABLE IF NOT EXISTS voicemails (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id TEXT NOT NULL,
+      bridge_id UUID REFERENCES bridges(id),
+      caller TEXT,
+      room TEXT,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      duration_seconds INT,
+      notes TEXT
+    );
+
     ALTER TABLE channels ADD COLUMN IF NOT EXISTS user_id TEXT NOT NULL DEFAULT 'default';
   `);
   console.log(JSON.stringify({ level: 'info', event: 'db_initialized' }));
