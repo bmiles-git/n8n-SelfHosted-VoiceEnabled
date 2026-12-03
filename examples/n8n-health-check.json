@@ -1,0 +1,33 @@
+{
+  "name": "Voice Stack Health Check",
+  "nodes": [
+    {
+      "name": "Every 15 min",
+      "type": "n8n-nodes-base.cron",
+      "parameters": { "triggerTimes": { "item": [{ "mode": "everyX", "value": 15 }] } },
+      "position": [250, 300]
+    },
+    {
+      "name": "Check Agent Tool",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "url": "http://webrtc-agent-tool:3000/health",
+        "options": { "timeout": 5000 }
+      },
+      "position": [450, 300]
+    },
+    {
+      "name": "Check Backup Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": {
+        "url": "http://webrtc-agent-tool:3000/backup-status",
+        "options": { "timeout": 5000 }
+      },
+      "position": [650, 300]
+    }
+  ],
+  "connections": {
+    "Every 15 min": { "main": [[{ "node": "Check Agent Tool", "type": "main", "index": 0 }]] },
+    "Check Agent Tool": { "main": [[{ "node": "Check Backup Status", "type": "main", "index": 0 }]] }
+  }
+}
