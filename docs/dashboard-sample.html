@@ -13,63 +13,42 @@
     #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
     .key-row { display: flex; gap: .5rem; align-items: center; }
     .other-links a { color: #93c5fd; margin-right: 1rem; }
+    .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; max-width: 240px; margin: 1rem 0; }
+    .dialpad button { font-size: 1.2rem; padding: .8rem; }
   </style>
 </head>
 <body>
   <header>
     <h2 style="margin:0">Voice Agent Tool</h2>
     <nav>
+      <a href="#dial">Dial</a>
       <a href="#links">Create Link</a>
       <a href="#me">My Direct Link</a>
       <a href="#presence">Presence</a>
       <a href="#contacts">Contacts</a>
-      <a href="#">Join Page</a>
     </nav>
     <div class="other-links" style="margin-top:.5rem;font-size:.9rem">
       Other interfaces: 
-      <a href="https://n8n.example.com:8443" target="_blank">n8n</a> | 
-      <a href="https://grafana.example.com:8443" target="_blank">Grafana</a> | 
-      <a href="https://search.example.com:8443" target="_blank">SearXNG</a>
+      <a href="#">n8n</a> | <a href="#">Grafana</a> | <a href="#">SearXNG</a>
     </div>
   </header>
   <main>
-    <div class="card">
-      <h3>API Key</h3>
-      <div class="key-row">
-        <input type="password" placeholder="Paste AGENT_TOOL_API_KEY" style="flex:1" value="">
-        <button>Save</button>
-        <button>Clear</button>
+    <div class="card" id="dial">
+      <h3>Dial Pad (Outbound SIP)</h3>
+      <input placeholder="+15551234567" style="width:100%;max-width:280px;font-size:1.1rem;">
+      <div class="dialpad">
+        <button>1</button><button>2</button><button>3</button>
+        <button>4</button><button>5</button><button>6</button>
+        <button>7</button><button>8</button><button>9</button>
+        <button>*</button><button>0</button><button>#</button>
       </div>
-      <p style="font-size:.85rem;color:#64748b;margin:.5rem 0 0">Stored only in this browser. Used for all requests below.<br>
-      In n8n: create a <b>Header Auth</b> credential with Name = <code>x-api-key</code> and Value = your key.</p>
+      <button style="background:#16a34a;color:white;">Call</button>
+      <button>Clear</button>
+      <button style="background:#dc2626;color:white;">Hang up</button>
     </div>
-
-    <div class="card" id="links">
-      <h3>Create Click-to-Call Link</h3>
-      <input placeholder="Room name (optional)">
-      <input placeholder="Webhook URL (optional)">
-      <button>Generate Link</button>
-    </div>
-
-    <div class="card" id="me">
-      <h3>My Direct / Queue Link</h3>
-      <button>Get Personal Link</button>
-    </div>
-
-    <div class="card" id="presence">
-      <h3>Presence</h3>
-      <button>Refresh Presence</button>
-    </div>
-
-    <div class="card" id="contacts">
-      <h3>Contacts</h3>
-      <input placeholder="Search by phone">
-      <button>Search</button>
-    </div>
-
     <div class="card">
       <h3>Output</h3>
-      <div id="output">Ready. (This is a static sample — the live page is served by the agent-tool.)</div>
+      <div id="output">Static sample — live page has working dial pad that calls POST /calls/outbound.</div>
     </div>
   </main>
 </body>
