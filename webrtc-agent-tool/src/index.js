@@ -89,17 +89,18 @@ app.get('/', (req, res) => {
   @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
   .card { background: var(--card); border-radius: 12px; padding: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); border: 1px solid var(--border); }
   .card h3 { margin: 0 0 1rem; font-size: 1rem; }
-  input, button { font: inherit; }
-  input { width: 100%; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+  input, button, textarea { font: inherit; }
+  input, textarea { width: 100%; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
   button { padding: .55rem 1rem; border: none; border-radius: 8px; cursor: pointer; background: #e2e8f0; }
   button.primary { background: var(--accent); color: white; }
   button.danger { background: var(--danger); color: white; }
   .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin: .75rem 0; }
   .dialpad button { font-size: 1.15rem; padding: .75rem; }
   .btn-row { display: flex; gap: .5rem; flex-wrap: wrap; }
-  #presenceList, #contactList { font-size: .9rem; }
-  .debug { margin-top: 1.5rem; }
-  #output { background: #0f172a; color: #e2e8f0; padding: .75rem; border-radius: 8px; font-size: .8rem; max-height: 180px; overflow: auto; white-space: pre-wrap; }
+  .contact-item { padding: .5rem; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .contact-item:hover { background: #f1f5f9; }
+  #timeline { font-size: .85rem; max-height: 220px; overflow: auto; }
+  #output { background: #0f172a; color: #e2e8f0; padding: .75rem; border-radius: 8px; font-size: .8rem; max-height: 140px; overflow: auto; white-space: pre-wrap; }
   .key-row { display: flex; gap: .5rem; }
   .key-row input { flex: 1; margin: 0; }
 </style>
@@ -111,7 +112,6 @@ app.get('/', (req, res) => {
 </header>
 
 <div class="container">
-  <!-- Left column: actions -->
   <div>
     <div class="card">
       <h3>API Key</h3>
@@ -144,21 +144,28 @@ app.get('/', (req, res) => {
     </div>
   </div>
 
-  <!-- Right column: context -->
   <div>
-    <div class="card">
+    <div class="card" id="selectedCard" style="display:none">
+      <h3 id="selectedName">Contact</h3>
+      <div id="selectedMeta" style="color:var(--muted);font-size:.9rem;margin-bottom:.75rem"></div>
+      <div id="timeline"></div>
+      <textarea id="noteInput" rows="3" placeholder="Add a note..."></textarea>
+      <button class="primary" onclick="saveNote()">Save note</button>
+    </div>
+
+    <div class="card" style="margin-top:1rem">
       <h3>Presence <button style="float:right;font-size:.8rem" onclick="getPresence()">Refresh</button></h3>
       <div id="presenceList">—</div>
     </div>
 
     <div class="card" style="margin-top:1rem">
       <h3>Contacts</h3>
-      <input id="searchPhone" placeholder="Search phone">
+      <input id="searchPhone" placeholder="Search phone" onkeydown="if(event.key==='Enter')searchContacts()">
       <button onclick="searchContacts()">Search</button>
       <div id="contactList" style="margin-top:.75rem"></div>
     </div>
 
-    <div class="card debug" style="margin-top:1rem">
+    <div class="card" style="margin-top:1rem">
       <h3>Debug</h3>
       <div id="output">Ready.</div>
     </div>
@@ -167,6 +174,8 @@ app.get('/', (req, res) => {
 
 <script>
 let apiKey = localStorage.getItem('voiceApiKey') || '';
+let selectedContactId = null;
+let selectedCallId = null;
 document.getElementById('apiKeyInput').value = apiKey;
 
 function getHeaders() {
@@ -211,14 +220,47 @@ async function getPresence() {
     '<div><b>' + p.room + '</b> — ' + p.participants + ' participant(s)</div>'
   ).join('') || 'No active rooms';
 }
+
 async function searchContacts() {
   const phone = document.getElementById('searchPhone').value;
   const r = await fetch('/contacts?phone=' + encodeURIComponent(phone), { headers: getHeaders() });
   const data = await r.json();
   log(data);
   document.getElementById('contactList').innerHTML = (Array.isArray(data) ? data : []).map(c =>
-    '<div><b>' + (c.name || 'Unknown') + '</b><br><small>' + (c.phones || []).join(', ') + '</small></div>'
+    '<div class="contact-item" onclick="selectContact(\'' + c.id + '\')"><b>' + (c.name || 'Unknown') + '</b><br><small>' + (c.phones || []).join(', ') + '</small></div>'
   ).join('') || 'No matches';
+}
+
+async function selectContact(id) {
+  selectedContactId = id;
+  selectedCallId = null;
+  const r = await fetch('/contacts/' + id + '/timeline', { headers: getHeaders() });
+  const data = await r.json();
+  const contact = (await (await fetch('/contacts?phone=', { headers: getHeaders() })).json()).find(c => c.id === id) || {};
+  document.getElementById('selectedName').textContent = contact.name || 'Contact';
+  document.getElementById('selectedMeta').textContent = (contact.phones || []).join(', ');
+  const items = [
+    ...(data.calls || []).map(c => '<div>• Call ' + (c.started_at || '') + ' — ' + (c.status || '') + '</div>'),
+    ...(data.interactions || []).map(i => '<div>• ' + (i.type || 'note') + ': ' + (i.snippet || i.subject || '') + '</div>')
+  ];
+  document.getElementById('timeline').innerHTML = items.join('') || '<div style="color:var(--muted)">No history yet</div>';
+  document.getElementById('selectedCard').style.display = 'block';
+  document.getElementById('noteInput').value = '';
+  log({ selected: id, timeline: data });
+}
+
+async function saveNote() {
+  const content = document.getElementById('noteInput').value.trim();
+  if (!content || !selectedContactId) return log('Select a contact and enter a note');
+  const r = await fetch('/contacts/' + selectedContactId + '/interactions', {
+    method: 'POST',
+    headers: getHeaders(),
+    body: JSON.stringify({ type: 'note', snippet: content, subject: 'Note from dashboard' })
+  });
+  const data = await r.json();
+  log(data);
+  document.getElementById('noteInput').value = '';
+  selectContact(selectedContactId);
 }
 </script>
 </body></html>`);
