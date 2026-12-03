@@ -5,69 +5,114 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Voice — Agent Sample</title>
 <style>
-  :root { --sidebar:#1e2937; --accent:#0ea5e9; --bg:#f1f5f9; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); height:100vh; display:flex; flex-direction:column; }
-  header { background:#0f172a; color:white; padding:.7rem 1.2rem; display:flex; justify-content:space-between; align-items:center; }
-  header h1 { margin:0; font-size:1.1rem; }
-  .layout { flex:1; display:flex; }
-  .sidebar { width:260px; background:var(--sidebar); color:#e2e8f0; }
-  .sidebar h3 { margin:1rem; font-size:.7rem; text-transform:uppercase; color:#94a3b8; }
-  .room { padding:.7rem 1rem; cursor:pointer; }
-  .room.active { background:#334155; border-left:3px solid var(--accent); }
-  .main { flex:1; display:flex; flex-direction:column; }
-  .context { background:white; padding:1rem 1.5rem; border-bottom:1px solid #e2e8f0; }
-  .chat { flex:1; padding:1.5rem; }
-  .bubble { display:inline-block; padding:.5rem .8rem; border-radius:12px; background:#e2e8f0; margin-bottom:.5rem; }
-  .me { text-align:right; }
-  .me .bubble { background:var(--accent); color:white; }
-  .popup { position:fixed; top:80px; right:30px; width:320px; background:white; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.15); padding:1.2rem; border:1px solid #e2e8f0; }
-  .popup h3 { margin:0 0 .5rem; }
-  .dialer { position:fixed; bottom:20px; right:20px; background:white; border-radius:16px; padding:1rem; box-shadow:0 8px 24px rgba(0,0,0,.12); width:240px; }
-  .dialpad { display:grid; grid-template-columns:repeat(3,1fr); gap:.3rem; margin:.5rem 0; }
-  .dialpad button { padding:.6rem; border:none; background:#f1f5f9; border-radius:6px; }
+  :root {
+    --sidebar: #1e2937;
+    --accent: #0ea5e9;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg); height: 100vh; display: flex; flex-direction: column; color: var(--text); }
+  header { background: #0f172a; color: white; padding: .65rem 1.25rem; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+  .header-links { font-size: .85rem; }
+  .header-links a { color: #7dd3fc; margin-left: 1rem; text-decoration: none; }
+  .layout { flex: 1; display: flex; overflow: hidden; }
+  .sidebar { width: 280px; background: var(--sidebar); color: #e2e8f0; display: flex; flex-direction: column; }
+  .sidebar h3 { margin: 1.1rem 1.1rem .4rem; font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; }
+  .room { padding: .8rem 1.1rem; cursor: pointer; border-left: 3px solid transparent; }
+  .room.active { background: #334155; border-left-color: var(--accent); }
+  .room .name { font-weight: 500; }
+  .room .meta { font-size: .75rem; color: #94a3b8; margin-top: .15rem; }
+  .main { flex: 1; display: flex; flex-direction: column; }
+  .context { background: white; padding: 1rem 1.5rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+  .context h2 { margin: 0; font-size: 1.05rem; }
+  .chat { flex: 1; padding: 1.5rem; overflow: auto; }
+  .bubble { display: inline-block; padding: .55rem .9rem; border-radius: 14px; background: #e2e8f0; margin-bottom: .6rem; max-width: 70%; }
+  .me { text-align: right; }
+  .me .bubble { background: var(--accent); color: white; }
+  .popup {
+    position: fixed; top: 90px; right: 36px; width: 340px;
+    background: white; border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.18);
+    padding: 1.25rem; border: 1px solid var(--border);
+  }
+  .popup h3 { margin: 0 0 .4rem; font-size: 1rem; }
+  .popup .phone { color: var(--muted); font-size: .9rem; margin-bottom: .75rem; }
+  .popup .note { font-size: .85rem; background: #f8fafc; padding: .6rem; border-radius: 8px; margin-bottom: 1rem; }
+  .popup button { border: none; padding: .55rem 1.1rem; border-radius: 8px; cursor: pointer; font-weight: 500; }
+  .accept { background: #16a34a; color: white; margin-right: .5rem; }
+  .decline { background: #dc2626; color: white; }
+  .dialer {
+    position: fixed; bottom: 24px; right: 24px; width: 260px;
+    background: white; border-radius: 16px; padding: 1rem;
+    box-shadow: 0 10px 32px rgba(0,0,0,.14);
+  }
+  .dialer input { width: 100%; padding: .55rem .7rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+  .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; margin-bottom: .5rem; }
+  .dialpad button { padding: .7rem; border: none; background: #f1f5f9; border-radius: 8px; font-size: 1.05rem; cursor: pointer; }
+  .call-btn { width: 100%; background: #16a34a; color: white; border: none; padding: .65rem; border-radius: 8px; cursor: pointer; font-weight: 500; }
 </style>
 </head>
 <body>
 <header>
   <h1>Voice</h1>
-  <div style="font-size:.85rem">n8n · Grafana</div>
+  <div class="header-links">
+    <a href="#">n8n</a>
+    <a href="#">Grafana</a>
+  </div>
 </header>
+
 <div class="layout">
   <div class="sidebar">
     <h3>Active Rooms</h3>
-    <div class="room active"><b>support-queue</b><br><small>2 in room</small></div>
-    <div class="room"><b>sales-line</b><br><small>1 in room</small></div>
-    <div class="room"><b>my-queue</b><br><small>waiting</small></div>
+    <div class="room active">
+      <div class="name">support-queue</div>
+      <div class="meta">2 in room</div>
+    </div>
+    <div class="room">
+      <div class="name">sales-line</div>
+      <div class="meta">1 in room</div>
+    </div>
+    <div class="room">
+      <div class="name">my-queue</div>
+      <div class="meta">waiting</div>
+    </div>
   </div>
+
   <div class="main">
-    <div class="context"><b>support-queue</b> · 2 participants</div>
+    <div class="context">
+      <h2>support-queue</h2>
+      <span style="font-size:.8rem;color:var(--muted)">2 participants</span>
+    </div>
     <div class="chat">
-      <div class="bubble">Customer: Can you check my order?</div>
-      <div class="me"><div class="bubble">Sure, one moment.</div></div>
-      <div class="bubble">Customer: Thanks</div>
+      <div class="bubble">Customer: Can you check my order status?</div>
+      <div class="me"><div class="bubble">Sure, looking it up now.</div></div>
+      <div class="bubble">Customer: Thanks, appreciate it.</div>
     </div>
   </div>
 </div>
 
 <div class="popup">
   <h3>Incoming Call</h3>
-  <div><b>Jane Doe</b></div>
-  <div style="color:#64748b;font-size:.9rem">+1 555-123-4567</div>
-  <div style="margin:.75rem 0;font-size:.85rem">Last note: Asked about invoice #1042 yesterday</div>
-  <button style="background:#16a34a;color:white;border:none;padding:.5rem 1rem;border-radius:6px;margin-right:.5rem">Accept</button>
-  <button style="background:#dc2626;color:white;border:none;padding:.5rem 1rem;border-radius:6px">Decline</button>
+  <div style="font-weight:600;font-size:1.05rem">Jane Doe</div>
+  <div class="phone">+1 555-123-4567</div>
+  <div class="note">Last note: Asked about invoice #1042 yesterday</div>
+  <button class="accept">Accept</button>
+  <button class="decline">Decline</button>
 </div>
 
 <div class="dialer">
-  <input placeholder="+1 555…" style="width:100%;padding:.5rem;border:1px solid #e2e8f0;border-radius:6px">
+  <input placeholder="+1 555 …" value="">
   <div class="dialpad">
     <button>1</button><button>2</button><button>3</button>
     <button>4</button><button>5</button><button>6</button>
     <button>7</button><button>8</button><button>9</button>
     <button>*</button><button>0</button><button>#</button>
   </div>
-  <button style="width:100%;background:#16a34a;color:white;border:none;padding:.6rem;border-radius:6px">Call</button>
+  <button class="call-btn">Call</button>
 </div>
 </body>
 </html>
