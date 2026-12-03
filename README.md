@@ -4,6 +4,64 @@
 
 Designed for home users and small businesses.
 
+## Overall Architecture
+
+```mermaid
+flowchart LR
+  subgraph Proxy
+    Caddy
+  end
+  subgraph Automation
+    n8n
+    Postgres
+    Grafana
+    SearXNG
+  end
+  subgraph Voice
+    AgentTool[webrtc-agent-tool]
+    LiveKit
+    Coturn
+    Redis
+    SIP[livekit-sip]
+  end
+  Browser -->|WebRTC| Coturn
+  Phone -->|SIP| SIP
+  n8n -->|REST + webhooks| AgentTool
+  AgentTool --> LiveKit
+  LiveKit --> Coturn
+  LiveKit --> Redis
+  LiveKit --> SIP
+  Caddy --> n8n
+  Caddy --> AgentTool
+  Caddy --> Grafana
+```
+
+## Key Flows
+
+### Orchestrated click-to-call
+```mermaid
+sequenceDiagram
+  participant Agent as n8n / Agent
+  participant Tool as agent-tool
+  participant Caller as Browser
+  participant LK as LiveKit
+  Agent->>Tool: POST /links (webhook)
+  Tool->>LK: create room + token
+  Tool-->>Agent: click-to-call URL
+  Caller->>LK: join via URL
+  LK->>Tool: webhook (joined)
+  Tool->>Agent: forward event
+  Agent->>Tool: CRM lookup / notes / route
+```
+
+### Direct personal queue
+```mermaid
+flowchart LR
+  You[You already joined] -->|waiting in room| LiveKit
+  Caller -->|clicks /me/link| LiveKit
+  LiveKit -->|instant audio| You
+```
+
 ## Features
 
 - Full n8n automation environment (with SearXNG for Assistant)
