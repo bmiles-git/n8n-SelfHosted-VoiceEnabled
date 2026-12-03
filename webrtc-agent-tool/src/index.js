@@ -46,7 +46,6 @@ async function postWebhook(room, event, data = {}) {
   }
 }
 
-// Diagnostic endpoints
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'webrtc-agent-tool', time: new Date().toISOString() }));
 
 app.get('/backup-status', (req, res) => {
@@ -55,130 +54,119 @@ app.get('/backup-status', (req, res) => {
     const data = JSON.parse(fs.readFileSync(statusPath, 'utf8'));
     res.json(data);
   } catch {
-    res.json({ error: 'no backup status found', path: statusPath });
+    res.json({ error: 'no backup status found' });
   }
 });
 
 app.get('/status', async (req, res) => {
   let db = 'unknown';
-  try {
-    await pool.query('SELECT 1');
-    db = 'ok';
-  } catch (e) {
-    db = e.message;
-  }
-  res.json({
-    service: 'webrtc-agent-tool',
-    time: new Date().toISOString(),
-    database: db,
-    livekit_configured: !!(LIVEKIT_API_KEY && LIVEKIT_API_SECRET),
-    public_base_url: PUBLIC_BASE_URL,
-    n8n_url: N8N_URL,
-    grafana_url: GRAFANA_URL,
-  });
+  try { await pool.query('SELECT 1'); db = 'ok'; } catch (e) { db = e.message; }
+  res.json({ service: 'webrtc-agent-tool', time: new Date().toISOString(), database: db, public_base_url: PUBLIC_BASE_URL });
 });
 
-// ---------- Simple Agent Dashboard UI ----------
+// ---------- Landing Page / Hub ----------
 app.get('/', (req, res) => {
   const otherLinks = [
     N8N_URL && `<a href="${N8N_URL}" target="_blank">n8n</a>`,
     GRAFANA_URL && `<a href="${GRAFANA_URL}" target="_blank">Grafana</a>`,
     SEARCH_URL && `<a href="${SEARCH_URL}" target="_blank">SearXNG</a>`,
-  ].filter(Boolean).join(' | ');
+  ].filter(Boolean).join(' · ');
 
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <title>Voice Agent Tool</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #f5f7fa; }
-    header { background: #1e293b; color: white; padding: 1rem 2rem; }
-    nav a { color: #93c5fd; margin-right: 1.5rem; text-decoration: none; }
-    main { padding: 2rem; max-width: 1100px; margin: 0 auto; }
-    .card { background: white; border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
-    button, input { padding: .5rem 1rem; margin: .25rem; }
-    #output { background: #1e293b; color: #e2e8f0; padding: 1rem; border-radius: 6px; white-space: pre-wrap; font-size: .85rem; max-height: 300px; overflow: auto; }
-    .key-row { display: flex; gap: .5rem; align-items: center; }
-    .other-links a { color: #93c5fd; margin-right: 1rem; }
-    .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; max-width: 240px; margin: 1rem 0; }
-    .dialpad button { font-size: 1.2rem; padding: .8rem; }
-    .call-buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice</title>
+<style>
+  :root { --bg: #f8fafc; --card: #fff; --text: #0f172a; --muted: #64748b; --accent: #16a34a; --danger: #dc2626; --border: #e2e8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+  header { background: #0f172a; color: white; padding: .9rem 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+  .links a { color: #93c5fd; margin-left: 1rem; text-decoration: none; font-size: .9rem; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 1.5rem; display: grid; grid-template-columns: 380px 1fr; gap: 1.5rem; }
+  @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border-radius: 12px; padding: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); border: 1px solid var(--border); }
+  .card h3 { margin: 0 0 1rem; font-size: 1rem; }
+  input, button { font: inherit; }
+  input { width: 100%; padding: .6rem .8rem; border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+  button { padding: .55rem 1rem; border: none; border-radius: 8px; cursor: pointer; background: #e2e8f0; }
+  button.primary { background: var(--accent); color: white; }
+  button.danger { background: var(--danger); color: white; }
+  .dialpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin: .75rem 0; }
+  .dialpad button { font-size: 1.15rem; padding: .75rem; }
+  .btn-row { display: flex; gap: .5rem; flex-wrap: wrap; }
+  #presenceList, #contactList { font-size: .9rem; }
+  .debug { margin-top: 1.5rem; }
+  #output { background: #0f172a; color: #e2e8f0; padding: .75rem; border-radius: 8px; font-size: .8rem; max-height: 180px; overflow: auto; white-space: pre-wrap; }
+  .key-row { display: flex; gap: .5rem; }
+  .key-row input { flex: 1; margin: 0; }
+</style>
 </head>
 <body>
-  <header>
-    <h2 style="margin:0">Voice Agent Tool</h2>
-    <nav>
-      <a href="#dial">Dial</a>
-      <a href="#links">Create Link</a>
-      <a href="#me">My Direct Link</a>
-      <a href="#presence">Presence</a>
-      <a href="#contacts">Contacts</a>
-      <a href="/join">Join Page</a>
-    </nav>
-    ${otherLinks ? `<div class="other-links" style="margin-top:.5rem;font-size:.9rem">Other interfaces: ${otherLinks}</div>` : ''}
-  </header>
-  <main>
+<header>
+  <h1>Voice</h1>
+  <div class="links">${otherLinks || ''}</div>
+</header>
+
+<div class="container">
+  <!-- Left column: actions -->
+  <div>
     <div class="card">
       <h3>API Key</h3>
       <div class="key-row">
-        <input id="apiKeyInput" type="password" placeholder="Paste AGENT_TOOL_API_KEY" style="flex:1">
+        <input id="apiKeyInput" type="password" placeholder="Paste key">
         <button onclick="saveKey()">Save</button>
-        <button onclick="clearKey()">Clear</button>
       </div>
-      <p style="font-size:.85rem;color:#64748b;margin:.5rem 0 0">Stored only in this browser. Used for all requests below.<br>
-      In n8n: create a <b>Header Auth</b> credential with Name = <code>x-api-key</code> and Value = your key.</p>
     </div>
 
-    <div class="card" id="dial">
-      <h3>Dial Pad (Outbound SIP)</h3>
-      <input id="dialNumber" placeholder="+15551234567" style="width:100%;max-width:280px;font-size:1.1rem;">
+    <div class="card" style="margin-top:1rem">
+      <h3>Dial</h3>
+      <input id="dialNumber" placeholder="+1 555 123 4567">
       <div class="dialpad">
         <button onclick="dial('1')">1</button><button onclick="dial('2')">2</button><button onclick="dial('3')">3</button>
         <button onclick="dial('4')">4</button><button onclick="dial('5')">5</button><button onclick="dial('6')">6</button>
         <button onclick="dial('7')">7</button><button onclick="dial('8')">8</button><button onclick="dial('9')">9</button>
         <button onclick="dial('*')">*</button><button onclick="dial('0')">0</button><button onclick="dial('#')">#</button>
       </div>
-      <div class="call-buttons">
-        <button onclick="placeCall()" style="background:#16a34a;color:white;">Call</button>
+      <div class="btn-row">
+        <button class="primary" onclick="placeCall()">Call</button>
         <button onclick="clearDial()">Clear</button>
-        <button onclick="hangup()" style="background:#dc2626;color:white;">Hang up</button>
+        <button class="danger" onclick="hangup()">Hang up</button>
       </div>
-      <p style="font-size:.85rem;color:#64748b;">Uses your configured SIP trunk. Room is created automatically.</p>
     </div>
 
-    <div class="card" id="links">
-      <h3>Create Click-to-Call Link</h3>
-      <input id="room" placeholder="Room name (optional)">
-      <input id="webhook" placeholder="Webhook URL (optional)">
-      <button onclick="createLink()">Generate Link</button>
+    <div class="card" style="margin-top:1rem">
+      <h3>Quick actions</h3>
+      <button onclick="getMyLink()">My queue link</button>
+      <button onclick="createLink()">New click-to-call</button>
     </div>
+  </div>
 
-    <div class="card" id="me">
-      <h3>My Direct / Queue Link</h3>
-      <button onclick="getMyLink()">Get Personal Link</button>
-    </div>
-
-    <div class="card" id="presence">
-      <h3>Presence</h3>
-      <button onclick="getPresence()">Refresh Presence</button>
-    </div>
-
-    <div class="card" id="contacts">
-      <h3>Contacts</h3>
-      <input id="searchPhone" placeholder="Search by phone">
-      <button onclick="searchContacts()">Search</button>
-      <div id="contactList"></div>
-    </div>
-
+  <!-- Right column: context -->
+  <div>
     <div class="card">
-      <h3>Output</h3>
+      <h3>Presence <button style="float:right;font-size:.8rem" onclick="getPresence()">Refresh</button></h3>
+      <div id="presenceList">—</div>
+    </div>
+
+    <div class="card" style="margin-top:1rem">
+      <h3>Contacts</h3>
+      <input id="searchPhone" placeholder="Search phone">
+      <button onclick="searchContacts()">Search</button>
+      <div id="contactList" style="margin-top:.75rem"></div>
+    </div>
+
+    <div class="card debug" style="margin-top:1rem">
+      <h3>Debug</h3>
       <div id="output">Ready.</div>
     </div>
-  </main>
+  </div>
+</div>
+
 <script>
-let apiKey = localStorage.getItem('voiceApiKey') || new URLSearchParams(location.search).get('api_key') || '';
+let apiKey = localStorage.getItem('voiceApiKey') || '';
 document.getElementById('apiKeyInput').value = apiKey;
 
 function getHeaders() {
@@ -186,76 +174,51 @@ function getHeaders() {
   if (apiKey) h['x-api-key'] = apiKey;
   return h;
 }
-
 function saveKey() {
   apiKey = document.getElementById('apiKeyInput').value.trim();
-  if (apiKey) localStorage.setItem('voiceApiKey', apiKey);
-  else localStorage.removeItem('voiceApiKey');
-  log('API key ' + (apiKey ? 'saved' : 'cleared'));
+  apiKey ? localStorage.setItem('voiceApiKey', apiKey) : localStorage.removeItem('voiceApiKey');
+  log(apiKey ? 'Key saved' : 'Key cleared');
 }
-
-function clearKey() {
-  apiKey = '';
-  document.getElementById('apiKeyInput').value = '';
-  localStorage.removeItem('voiceApiKey');
-  log('API key cleared');
-}
-
-function log(obj) {
-  document.getElementById('output').textContent = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
-}
-
-function dial(d) {
-  const el = document.getElementById('dialNumber');
-  el.value += d;
-}
-
-function clearDial() {
-  document.getElementById('dialNumber').value = '';
-}
+function log(o) { document.getElementById('output').textContent = typeof o === 'string' ? o : JSON.stringify(o, null, 2); }
+function dial(d) { document.getElementById('dialNumber').value += d; }
+function clearDial() { document.getElementById('dialNumber').value = ''; }
 
 async function placeCall() {
   const phone = document.getElementById('dialNumber').value.trim();
   if (!phone) return log('Enter a number');
-  const r = await fetch('/calls/outbound', {
-    method: 'POST',
-    headers: getHeaders(),
-    body: JSON.stringify({ phone })
-  });
+  const r = await fetch('/calls/outbound', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ phone }) });
   log(await r.json());
 }
-
-async function hangup() {
-  log('Hang-up is handled by leaving the room or using the remove participant endpoint.');
-}
-
-async function createLink() {
-  const body = {
-    room: document.getElementById('room').value || undefined,
-    webhook: document.getElementById('webhook').value || undefined
-  };
-  const r = await fetch('/links', { method: 'POST', headers: getHeaders(), body: JSON.stringify(body) });
-  log(await r.json());
-}
+function hangup() { log('Leave the room or use remove participant to hang up.'); }
 
 async function getMyLink() {
   const r = await fetch('/me/link', { headers: getHeaders() });
-  log(await r.json());
+  const data = await r.json();
+  log(data);
+  if (data.url) prompt('Your queue link:', data.url);
 }
-
+async function createLink() {
+  const r = await fetch('/links', { method: 'POST', headers: getHeaders(), body: '{}' });
+  const data = await r.json();
+  log(data);
+  if (data.url) prompt('Click-to-call link:', data.url);
+}
 async function getPresence() {
   const r = await fetch('/presence', { headers: getHeaders() });
-  log(await r.json());
+  const data = await r.json();
+  log(data);
+  document.getElementById('presenceList').innerHTML = (data || []).map(p =>
+    '<div><b>' + p.room + '</b> — ' + p.participants + ' participant(s)</div>'
+  ).join('') || 'No active rooms';
 }
-
 async function searchContacts() {
   const phone = document.getElementById('searchPhone').value;
   const r = await fetch('/contacts?phone=' + encodeURIComponent(phone), { headers: getHeaders() });
   const data = await r.json();
   log(data);
   document.getElementById('contactList').innerHTML = (Array.isArray(data) ? data : []).map(c =>
-    '<div><b>' + (c.name || 'Unknown') + '</b> — ' + (c.phones || []).join(', ') + '</div>'
-  ).join('') || 'No contacts';
+    '<div><b>' + (c.name || 'Unknown') + '</b><br><small>' + (c.phones || []).join(', ') + '</small></div>'
+  ).join('') || 'No matches';
 }
 </script>
 </body></html>`);
@@ -267,15 +230,9 @@ app.post('/livekit/webhook', async (req, res) => {
     const event = await webhookReceiver.receive(req.body, req.get('Authorization'));
     const room = event.room?.name;
     if (room) {
-      await postWebhook(room, event.event, {
-        participant: event.participant?.identity,
-        raw: event.event,
-      });
+      await postWebhook(room, event.event, { participant: event.participant?.identity });
       if (event.event === 'participant_joined' || event.event === 'participant_left') {
-        await pool.query(
-          `UPDATE calls SET status = $1 WHERE room = $2 AND ended_at IS NULL`,
-          [event.event, room]
-        );
+        await pool.query(`UPDATE calls SET status = $1 WHERE room = $2 AND ended_at IS NULL`, [event.event, room]);
       }
     }
     res.sendStatus(200);
@@ -285,28 +242,19 @@ app.post('/livekit/webhook', async (req, res) => {
   }
 });
 
-// Create link
 app.post('/links', auth, async (req, res) => {
   const { room: requestedRoom, identity, metadata = {}, webhook } = req.body;
   const room = requestedRoom || `call-${uuid().slice(0, 8)}`;
   const id = identity || `user-${uuid().slice(0, 8)}`;
-
   await ensureRoom(room);
   if (webhook) webhooks.set(room, webhook);
-
   const token = await createToken(room, id, metadata);
   const url = `${PUBLIC_BASE_URL}/join?room=${encodeURIComponent(room)}&token=${token}`;
-
-  await pool.query(
-    `INSERT INTO calls (room, direction, type, status, metadata) VALUES ($1, 'inbound', 'webrtc', 'created', $2)`,
-    [room, metadata]
-  );
-
+  await pool.query(`INSERT INTO calls (room, direction, type, status, metadata) VALUES ($1, 'inbound', 'webrtc', 'created', $2)`, [room, metadata]);
   await postWebhook(room, 'link_created', { url, metadata });
   res.json({ room, url, token });
 });
 
-// Direct link
 app.get('/me/link', auth, async (req, res) => {
   const room = process.env.PERSONAL_ROOM || 'my-queue';
   await ensureRoom(room);
@@ -315,29 +263,20 @@ app.get('/me/link', auth, async (req, res) => {
   res.json({ room, url });
 });
 
-// Outbound SIP
 app.post('/calls/outbound', auth, async (req, res) => {
   const { phone, room, metadata = {}, webhook, trunkId } = req.body;
   const targetRoom = room || `sip-${uuid().slice(0, 8)}`;
   const sipTrunkId = trunkId || process.env.SIP_TRUNK_ID;
-
   if (!sipTrunkId) return res.status(400).json({ error: 'SIP_TRUNK_ID required' });
-
   await ensureRoom(targetRoom);
   if (webhook) webhooks.set(targetRoom, webhook);
-
   try {
     await sipClient.createSipParticipant(sipTrunkId, phone, targetRoom, {
       participantIdentity: `sip-${phone.replace(/\D/g, '')}`,
       participantName: metadata.name || phone,
       waitUntilAnswered: false,
     });
-
-    await pool.query(
-      `INSERT INTO calls (room, direction, type, status, metadata) VALUES ($1, 'outbound', 'sip', 'dialing', $2)`,
-      [targetRoom, { phone, ...metadata }]
-    );
-
+    await pool.query(`INSERT INTO calls (room, direction, type, status, metadata) VALUES ($1, 'outbound', 'sip', 'dialing', $2)`, [targetRoom, { phone, ...metadata }]);
     await postWebhook(targetRoom, 'outbound_started', { phone });
     res.json({ room: targetRoom, status: 'dialing', phone });
   } catch (e) {
@@ -345,7 +284,6 @@ app.post('/calls/outbound', auth, async (req, res) => {
   }
 });
 
-// Presence
 app.get('/presence', auth, async (req, res) => {
   try {
     const rooms = await roomService.listRooms();
@@ -354,12 +292,9 @@ app.get('/presence', auth, async (req, res) => {
       return { room: r.name, participants: participants.length, identities: participants.map(p => p.identity) };
     }));
     res.json(summary);
-  } catch (e) {
-    res.json([]);
-  }
+  } catch (e) { res.json([]); }
 });
 
-// CRM
 app.get('/contacts', auth, async (req, res) => {
   const { phone, email } = req.query;
   let q = 'SELECT * FROM contacts WHERE 1=1';
@@ -388,10 +323,7 @@ app.post('/contacts/:id/interactions', auth, async (req, res) => {
 });
 
 app.post('/calls/:id/notes', auth, async (req, res) => {
-  const { rows } = await pool.query(
-    `INSERT INTO call_notes (call_id, content) VALUES ($1, $2) RETURNING *`,
-    [req.params.id, req.body.content]
-  );
+  const { rows } = await pool.query(`INSERT INTO call_notes (call_id, content) VALUES ($1, $2) RETURNING *`, [req.params.id, req.body.content]);
   res.json(rows[0]);
 });
 
@@ -407,36 +339,22 @@ app.post('/events', auth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Join page
 app.get('/join', (req, res) => {
   const lkUrl = LIVEKIT_HOST.replace(/^http/, 'ws');
-  res.send(`<!DOCTYPE html>
-<html><head><title>Join Call</title></head><body>
-<h3>Joining...</h3>
+  res.send(`<!DOCTYPE html><html><head><title>Join</title></head><body><h3>Joining...</h3>
 <script type="module">
 import { Room, RoomEvent } from 'https://cdn.jsdelivr.net/npm/livekit-client/+esm';
 const params = new URLSearchParams(location.search);
 const room = new Room();
-room.on(RoomEvent.Connected, () => {
-  document.body.innerHTML = '<p>Connected to <b>' + params.get('room') + '</b></p>';
-});
-try {
-  await room.connect('${lkUrl}', params.get('token'));
-} catch (e) {
-  document.body.innerHTML = '<p>Error: ' + e.message + '</p>';
-}
-</script>
-</body></html>`);
+room.on(RoomEvent.Connected, () => { document.body.innerHTML = '<p>Connected to <b>' + params.get('room') + '</b></p>'; });
+try { await room.connect('${lkUrl}', params.get('token')); } catch (e) { document.body.innerHTML = '<p>Error: ' + e.message + '</p>'; }
+</script></body></html>`);
 });
 
-app.get('/hold.mp3', (req, res) => {
-  res.status(204).end();
-});
+app.get('/hold.mp3', (req, res) => res.status(204).end());
 
 init().then(() => {
-  app.listen(PORT, () => {
-    console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT }));
-  });
+  app.listen(PORT, () => console.log(JSON.stringify({ level: 'info', event: 'started', port: PORT })));
 }).catch(err => {
   console.error(JSON.stringify({ level: 'error', event: 'startup_failed', error: err.message }));
   process.exit(1);
