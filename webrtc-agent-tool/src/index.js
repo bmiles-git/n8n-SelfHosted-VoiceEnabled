@@ -9,6 +9,7 @@ const { pool, init } = require('./db');
 const { createToken, ensureRoom, roomService } = require('./livekit');
 const { callTypeFromRoom, allowedActions } = require('./call-types');
 const { mountActionRoutes } = require('./routes-actions');
+const { mountBridgeRoutes } = require('./routes-bridge');
 
 const app = express();
 app.use(express.json());
@@ -49,6 +50,7 @@ function auth(req, res, next) {
 }
 
 mountActionRoutes(app, { auth, ensureRoom, createToken, PUBLIC_BASE_URL, sipClient, roomService, roomClient });
+mountBridgeRoutes(app, { auth, ensureRoom, createToken, PUBLIC_BASE_URL, sipClient });
 
 function isAgentIdentity(id) {
   return id && (id.startsWith('agent-') || id.startsWith('workflow-'));
