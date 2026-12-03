@@ -4,29 +4,28 @@
 
 This is a **tool for AI agents**, not traditional voice infrastructure.
 
-- Agents (primarily n8n workflows) create short-lived click-to-call links.
-- Users join via browser.
-- Events (call created, joined, hangup, invite, transfer) are posted to agent-defined webhooks.
+- Agents (primarily n8n workflows) **or users** can create click-to-call links.
+- Links can be:
+  - **Short-lived / ephemeral** (auto-generated room, ideal for orchestrated agent flows)
+  - **Named / persistent** (fixed room such as `support` or `my-queue`)
+  - **Direct personal link** (`GET /me/link`) that bypasses n8n when you just want someone to reach you
+- Users join via any modern browser.
+- Events (created, joined, left, hangup, etc.) can be posted to agent-defined webhooks.
 - Presence and directory are simple JSON feeds.
-- Conference / transfer are agent-driven actions via API.
+- Conference / transfer / mute / remove are available via API.
+- Minimal CRM lets agents look up history and make decisions.
 
-## v1 scope (WebRTC only)
+## Current scope
 
-1. POST /links → returns short-lived URL
-2. Browser joins via the URL
-3. Webhook events to the creating agent
-4. Simple presence feed
-5. Basic invite / forward endpoint
+- WebRTC click-to-call (ephemeral + named + direct)
+- Inbound & outbound SIP
+- Minimal CRM (contacts, calls, notes, email interaction summaries)
+- LiveKit webhook forwarding
+- Configurable ports, install-time config generation, backups
+- Grafana dashboards
 
-## Later
+## Later / optional
 
-- SIP via livekit-sip + Redis
-- Grafana dashboards (CDR, real-time active calls, quality)
-- Resource containers (prompts, recordings) as simple volumes/feeds
-
-## Open questions
-
-- Language for the thin agent tool: Node.js (easiest with LiveKit SDK) or Go?
-- How short-lived should links be? Token-based?
-- Security model for v1 (domain allowlist, optional token, open)?
-- Exact event schema for webhooks and CDR.
+- Richer hold audio / IVR-style prompts
+- Recording via LiveKit egress
+- More advanced dispatch rules for inbound SIP
