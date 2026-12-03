@@ -28,6 +28,13 @@ Retention is controlled by `BACKUP_RETENTION_DAYS` in `.env` (default 14).
 
 ## Restore
 
+### During initial install
+```bash
+./install.sh /path/to/backups/2026-12-02-1430
+```
+The installer detects the argument, confirms, and runs the restore.
+
+### Anytime later
 ```bash
 chmod +x scripts/restore.sh
 ./scripts/restore.sh backups/2026-12-02-1430
