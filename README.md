@@ -94,6 +94,12 @@ Then open:
 - **Voice agent dashboard** → `https://$VOICE_HOST:8443`
 - Voice join links → generated from the dashboard
 
+## Backup & Restore
+
+See [docs/BACKUP.md](docs/BACKUP.md).  
+`./scripts/backup.sh` covers Postgres, n8n/Grafana/Caddy/Prometheus volumes, and all configs.  
+`./scripts/restore.sh <backup-dir>` restores them.
+
 ## n8n Authentication
 
 See [docs/N8N-AUTH.md](docs/N8N-AUTH.md) for the exact steps to store the API key in n8n’s Header Auth credential.
@@ -107,6 +113,7 @@ Import from the [`grafana/`](grafana/) folder (Dashboards → New → Import).
 - [DESIGN.md](DESIGN.md) — how services talk, ports, flows
 - [docs/SIP-TRUNK.md](docs/SIP-TRUNK.md) — SIP trunk setup
 - [docs/N8N-AUTH.md](docs/N8N-AUTH.md) — API key in n8n credentials
+- [docs/BACKUP.md](docs/BACKUP.md) — full backup & restore
 - [examples/](examples/) — n8n workflow sketches
 - [grafana/](grafana/) — dashboards
 - [ARCHITECTURE.md](ARCHITECTURE.md)
